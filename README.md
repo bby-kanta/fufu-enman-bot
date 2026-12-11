@@ -2,6 +2,8 @@
 
 夫婦の月次ミーティングを支援するための、プライバシー優先のAI連携システムです。
 
+まず全体像を理解したい場合は、GitHub Pagesの **[アーキテクチャやさしい解説](https://bby-kanta.github.io/fufu-enman-bot/)** を参照してください。
+
 現在このリポジトリには、Phase 1〜2の中核になる **Muse Custom Connector用API + 承認済み議題の共有領域** を実装しています。
 
 ## 現在の実装状態
