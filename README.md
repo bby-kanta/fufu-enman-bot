@@ -124,9 +124,10 @@ docs/                 設計・セットアップ・運用手順
 
 ## 次にやること
 
-1. 妻・夫それぞれのMuseにCustom Connectorを登録する
-2. `whoami`、pending作成、ブラウザ承認、分離確認の実機PoCを行う
-3. Dify夫婦共有Botを構築する
-4. LINE連携を行う
+1. 妻・夫それぞれの専用Museサブエージェントを作成する
+2. 妻・夫それぞれのMuseにCustom Connectorを登録する
+3. `whoami`、pending作成、ブラウザ承認、分離確認の実機PoCを行う
+4. Dify夫婦共有Botを構築する
+5. LINE連携を行う
 
 詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md` を参照してください。

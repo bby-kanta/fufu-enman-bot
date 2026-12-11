@@ -7,7 +7,13 @@
 - 妻・夫それぞれのconnector tokenを発行済み
 - トークンをチャット本文へ貼らないこと
 
-## 1. 妻専用Museへの登録
+## 1. 妻・夫専用サブエージェントの作成
+
+専用サブエージェントを作る場合は、まず `prompts/create-personal-muse-agent.md` を使います。このファイルには、GitHub上の正本プロンプトを読み込ませる作成指示、Custom Connector設定、定期更新タスクの指示がまとまっています。
+
+MuseのShared Agents/custom agent機能が使えない場合は、妻・夫それぞれのside chatまたは保存済み指示として `prompts/wife-muse.md` / `prompts/husband-muse.md` を適用してください。
+
+## 2. 妻専用Museへのconnector登録
 
 妻のMuseで、次のような指示を使います。URLは実際の公開URLに置き換えてください。
 
@@ -36,7 +42,7 @@ After setup, call whoami and tell me which role this connector belongs to, witho
 
 Secure credential入力画面が出たら、妻専用トークンだけを入力します。
 
-## 2. 夫専用Museへの登録
+## 3. 夫専用Museへのconnector登録
 
 夫のMuseでも同じ指示を使い、夫専用トークンを登録します。名前だけ変えてください。
 
@@ -45,16 +51,16 @@ Create a custom REST connector named "Fufu Enman Husband Connector".
 ...
 ```
 
-## 3. 個人Botのプロンプト設定
+## 4. 個人Botの正本プロンプト
 
-Museでカスタム指示や保存済みプロンプトを設定できる場合、以下を使います。
+妻・夫それぞれの正本プロンプトはGitHub上の以下のファイルです。
 
 - 妻: `prompts/wife-muse.md`
 - 夫: `prompts/husband-muse.md`
 
-Museのカスタム指示欄がない場合は、各Museとの最初の会話で内容を渡し、長期記憶/プロジェクト指示として保存できるか確認してください。
+作成済みサブエージェントの指示を直接編集せず、原則としてGitHub側を更新し、差分を確認してからサブエージェントへ反映します。定期更新タスクを使う場合も、無言で上書きせず本人承認を挟んでください。
 
-## 4. 最小PoC手順
+## 5. 最小PoC手順
 
 ### 4.1 whoami
 
@@ -112,7 +118,7 @@ curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics
 
 妻Museで取消し、夫婦共有Botの一覧から消えることを確認します。
 
-## 5. もしCustom Connectorが作れない場合
+## 6. もしCustom Connectorが作れない場合
 
 暫定運用として、個人Museが生成した5項目の共有文を本人が確認し、手動でcurlまたは簡易フォームに貼り付けます。ただしこれはPoC前の代替です。
 
