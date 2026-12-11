@@ -2,8 +2,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fufu-enman-api",
   "main": "src/index.ts",
+  "account_id": "9f5adc479f6c75fc2c55b374d7efd8ab",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true },
   "vars": {
     "PUBLIC_URL": "https://fufu-enman-api.kan-kan19980928.workers.dev"

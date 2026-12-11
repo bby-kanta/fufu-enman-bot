@@ -1,5 +1,22 @@
 # Cloudflare Workers + D1 セットアップ手順
 
+## 0. 現在の推奨手順（Wrangler中心IaC）
+
+初回だけ次を実行してください。
+
+```bash
+npm install
+npx wrangler login
+```
+
+workers.devを使う場合は、Cloudflareダッシュボードでアカウントのworkers.devサブドメインを一度だけ登録してください。その後は次の1コマンドで、D1確認/作成、マイグレーション、secret確認、デプロイ、smoke testまで実行できます。
+
+```bash
+npm run bootstrap
+```
+
+source of truthの考え方とsecret/connector tokenの境界は `docs/infrastructure.md` を参照してください。以下の手順は、bootstrapの内訳や手動で確認したい場合の参考です。
+
 ## 1. ユーザーにやっていただく登録
 
 1. Cloudflareアカウントを作成する
@@ -31,19 +48,18 @@ npm run db:create
 
 ## 4. 中央Bot用トークンをsecretへ登録
 
-まず乱数を生成します。
+通常は `npm run bootstrap` に任せてください。`CENTRAL_API_KEY` がなければ乱数を生成し、平文を表示せずWorkers secretへ登録します。
+
+手動で行う場合は注意点があります。Workerが未作成の初回deploy前には `wrangler secret put` を使えません。この場合は `wrangler deploy --secrets-file <一時ファイル>` でsecretを同時登録します。bootstrapはこの初回deploy問題を、権限600の一時JSONファイルを作り、deploy後に削除する方式で処理します。
+
+すでにWorkerがdeploy済みなら、次でも更新できます。
 
 ```bash
 openssl rand -base64 48
-```
-
-生成した文字列を使って登録します。
-
-```bash
 npx wrangler secret put CENTRAL_API_KEY
 ```
 
-プロンプトが出たら、生成した文字列を貼り付けます。この値はMuseに渡しません。
+この値はMuseに渡しません。
 
 ## 5. マイグレーション適用
 

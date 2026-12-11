@@ -89,11 +89,23 @@ curl http://localhost:8787/v1/central/shared-topics \
   -H "Authorization: Bearer dev-central-key-change-me"
 ```
 
-## 検証
+## Cloudflare bootstrap / 検証
+
+Cloudflare側の初期構築と再検証はWrangler中心IaCとして自動化しています。
+
+```bash
+npx wrangler login
+npm run bootstrap
+```
+
+`npm run bootstrap` は、D1確認/作成、リモートマイグレーション、secret確認、デプロイ、公開API smoke testまで冪等に実行します。source of truthの境界は `docs/infrastructure.md` を参照してください。
+
+日常の検証:
 
 ```bash
 npm run typecheck
 npm test
+npm run smoke:remote
 npm audit
 ```
 
@@ -105,17 +117,16 @@ npm audit
 src/                  Cloudflare Workers API
 migrations/           D1マイグレーション
 test/                 Workersランタイム統合テスト
-scripts/              トークン発行・ローカルseed
+scripts/              bootstrap、smoke test、トークン発行・失効、ローカルseed
 prompts/              Muse/Dify用プロンプト
 docs/                 設計・セットアップ・運用手順
 ```
 
 ## 次にやること
 
-1. Cloudflareアカウントを作成し、D1データベースを作る
-2. 独自ドメインまたはPoC用 `workers.dev` にデプロイする
-3. 妻・夫それぞれのMuse用トークンを発行する
-4. Muse Custom Connectorを登録し、`whoami` とpending作成を検証する
-5. Dify中央Botを構築する
+1. 妻・夫それぞれのMuseにCustom Connectorを登録する
+2. `whoami`、pending作成、ブラウザ承認、分離確認の実機PoCを行う
+3. Dify中央Botを構築する
+4. LINE連携を行う
 
-詳細は `docs/setup-cloudflare.md` と `docs/muse-setup.md` を参照してください。
+詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md` を参照してください。
