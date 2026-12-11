@@ -7,9 +7,14 @@
 - 妻・夫それぞれのconnector tokenを発行済み
 - トークンをチャット本文へ貼らないこと
 
-## 1. 妻・夫専用サブエージェントの作成
+## 1. 妻・夫専用サブエージェントの作成/更新
 
 専用サブエージェントを作る場合は、まず `prompts/create-personal-muse-agent.md` を使います。このファイルには、GitHub上の正本プロンプトを読み込ませる作成指示、Custom Connector設定、定期更新タスクの指示がまとまっています。
+
+MuseへGitHubリンクを渡すだけでセットアップ/更新したい場合は、役割別の指示ファイルを使ってください。
+
+- 妻: `https://raw.githubusercontent.com/bby-kanta/fufu-enman-bot/main/prompts/setup-wife-muse-agent.md`
+- 夫: `https://raw.githubusercontent.com/bby-kanta/fufu-enman-bot/main/prompts/setup-husband-muse-agent.md`
 
 MuseのShared Agents/custom agent機能が使えない場合は、妻・夫それぞれのside chatまたは保存済み指示として `prompts/wife-muse.md` / `prompts/husband-muse.md` を適用してください。
 

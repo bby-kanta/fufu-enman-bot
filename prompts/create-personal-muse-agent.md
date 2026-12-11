@@ -14,6 +14,11 @@
 5. Custom Connectorを登録し、tokenはSecure Credentials Storeへだけ入力する
 6. `whoami` でroleを確認する
 
+GitHubリンクを渡すだけで新規作成/更新させたい場合は、役割別のセットアップ指示を使ってください。
+
+- 妻: `https://raw.githubusercontent.com/bby-kanta/fufu-enman-bot/main/prompts/setup-wife-muse-agent.md`
+- 夫: `https://raw.githubusercontent.com/bby-kanta/fufu-enman-bot/main/prompts/setup-husband-muse-agent.md`
+
 ## 妻専用サブエージェント作成プロンプト
 
 ```text
