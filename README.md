@@ -20,16 +20,16 @@
   - Museはpending下書きしか作れない
   - 本人がブラウザ確認ページで明示承認した時だけ `approved`
   - `privacy_confirmation` のような自己申告フラグは受け付けない
-- 中央Bot用の分離された読み取りAPI
+- 夫婦共有Bot用の分離された読み取りAPI
   - `GET /v1/central/shared-topics`
-  - 中央Bot用トークンでのみアクセス可能
+  - 夫婦共有Bot用トークンでのみアクセス可能
   - `approved` かつ未取消しの議題だけ返す
 - D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
 - Cloudflare Workers/Vitestによる11件の統合テスト
 
 未実装:
 
-- Dify中央Bot連携（Phase 3）
+- Dify夫婦共有Bot連携（Phase 3）
 - LINE Webhook（Phase 4）
 - Google Calendar連携（Phase 5）
 - 月次自動化（Phase 6）
@@ -41,8 +41,8 @@
 3. 個人Botの会話履歴はWorkers/D1/Dify/LINEへ送らない
 4. Museから送信されるのは最小化した議題本文だけ
 5. `POST /v1/share-topics` は共有ではなくpending下書き作成
-6. 中央Botが読めるのはブラウザ確認ページで承認された議題だけ
-7. 中央Bot・LINEグループから個人Botの相談内容は参照できない
+6. 夫婦共有Botが読めるのはブラウザ確認ページで承認された議題だけ
+7. 夫婦共有Bot・LINEグループから個人Botの相談内容は参照できない
 8. 生理周期などの特別な個人情報は共有領域に保存しない
 
 ## ローカル開発
@@ -58,7 +58,7 @@ npm run dev
 
 - 妻: `feb_dev_wife_token`
 - 夫: `feb_dev_husband_token`
-- 中央Bot: `.dev.vars` の `CENTRAL_API_KEY`
+- 夫婦共有Bot: `.dev.vars` の `CENTRAL_API_KEY`
 
 例:
 
@@ -80,9 +80,9 @@ curl http://localhost:8787/v1/share-topics \
   }'
 ```
 
-返ってきた `approval_url` をブラウザで開き、チェックボックスを入れて承認すると中央共有領域に登録されます。
+返ってきた `approval_url` をブラウザで開き、チェックボックスを入れて承認すると夫婦共有領域に登録されます。
 
-中央Botとして読む例:
+夫婦共有Botとして読む例:
 
 ```bash
 curl http://localhost:8787/v1/central/shared-topics \
@@ -126,7 +126,7 @@ docs/                 設計・セットアップ・運用手順
 
 1. 妻・夫それぞれのMuseにCustom Connectorを登録する
 2. `whoami`、pending作成、ブラウザ承認、分離確認の実機PoCを行う
-3. Dify中央Botを構築する
+3. Dify夫婦共有Botを構築する
 4. LINE連携を行う
 
 詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md` を参照してください。

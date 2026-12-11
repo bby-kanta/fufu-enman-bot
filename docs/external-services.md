@@ -20,24 +20,24 @@
 
 ### Dify Cloud
 
-用途: 中央集権Bot
+用途: 夫婦共有Bot
 
 登録時の注意:
 
 1. Dify Cloudアカウント作成
 2. Sandboxプランで開始
-3. 中央Bot用アプリを1つ作成
+3. 夫婦共有Bot用アプリを1つ作成
 4. アプリ内でAPIキーを発行
 5. APIキーはMuseやLINEへ渡さず、Workers secret `DIFY_API_KEY` に保存
 6. モデルはDifyの無料creditsで試し、不足したらGemini/OpenAI等のAPIキーをDifyに設定
 
-中央Botプロンプトは `prompts/central-couple-agent.md` を使用。
+夫婦共有Botプロンプトは `prompts/shared-couple-agent.md` を使用。
 
 ## Phase 4で必要なもの
 
 ### LINE Developers / LINE公式アカウント
 
-用途: 中央Botとの会話、通知
+用途: 夫婦共有Botとの会話、通知
 
 手順概要:
 
@@ -50,7 +50,7 @@
 5. Webhook URLはWorkersの `/webhooks/line`（未実装）
 6. 応答メッセージは無料カウント対象外だが、pushは月200通まで無料枠
 
-注意: 個人Botの相談内容はLINEへ送らない。LINEは中央Bot専用。
+注意: 個人Botの相談内容はLINEへ送らない。LINEは夫婦共有Bot専用。
 
 ## Phase 5で必要なもの
 
@@ -73,4 +73,4 @@
 | OAuthでユーザー承認 | 本人のカレンダーへ安全にアクセスできるが初回同意が必要 |
 | Service Account + カレンダー共有 | サーバー連携しやすいが共有設定が必要 |
 
-プライバシー要件上、妻の生理周期はGoogle/中央へ送らず、候補日だけを扱います。
+プライバシー要件上、妻の生理周期はGoogle/夫婦共有Botへ送らず、候補日だけを扱います。

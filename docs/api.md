@@ -16,7 +16,7 @@ Authorization: Bearer feb_...
 - トークンから本人を特定する
 - リクエスト本文の `user_id` は使用しない
 
-### 中央Bot用
+### 夫婦共有Bot用
 
 ```http
 Authorization: Bearer <CENTRAL_API_KEY>
@@ -47,7 +47,7 @@ Authorization: Bearer <CENTRAL_API_KEY>
 
 ### `POST /v1/share-topics`
 
-議題のpending下書きを作ります。**この時点では中央Botに共有されません。**
+議題のpending下書きを作ります。**この時点では夫婦共有Botに共有されません。**
 
 ヘッダー:
 
@@ -121,7 +121,7 @@ Idempotency-Key: <下書きごとのUUID>
 
 - pending -> cancelled
 - approved -> withdrawn
-- withdrawnになると中央Botの一覧から即時消える
+- withdrawnになると夫婦共有Botの一覧から即時消える
 - 他人のIDを指定した場合は404
 
 ## 3. ブラウザ承認ページ
@@ -156,11 +156,11 @@ Museではなく本人がブラウザで開くページです。
 - `action=cancel`
 - `content_hash` が一致
 
-## 4. 中央Bot向けAPI
+## 4. 夫婦共有Bot向けAPI
 
 ### `GET /v1/central/shared-topics`
 
-中央Bot用トークンでのみ呼べます。`approved` かつ未取消しの議題だけを返します。
+夫婦共有Bot用トークンでのみ呼べます。`approved` かつ未取消しの議題だけを返します。
 
 クエリ:
 

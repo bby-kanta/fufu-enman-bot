@@ -50,7 +50,7 @@ export function openapiDocument(publicUrl: string) {
       title: "Fufu Enman Bot Personal Connector",
       version: "0.1.0",
       description:
-        "Private per-person connector for preparing couple-meeting topics. This API never exposes one partner's topics to the other. Creating a topic only creates a pending approval draft; it is not visible to the central couple bot until the person approves it on the approval page."
+        "Private per-person connector for preparing couple-meeting topics. This API never exposes one partner's topics to the other. Creating a topic only creates a pending approval draft; it is not visible to the shared couple bot until the person approves it on the approval page."
     },
     servers: [{ url: publicUrl }],
     security: [{ connectorToken: [] }],
@@ -86,7 +86,7 @@ export function openapiDocument(publicUrl: string) {
           operationId: "createShareTopic",
           summary: "Create a pending share-topic approval draft",
           description:
-            "Creates a private pending draft and a one-time approval page. This call does NOT share the topic with the central couple bot. Present the approval_url to the person and clearly say that nothing is shared yet. Only the human approval page can approve it. Include an Idempotency-Key header containing a fresh UUID for every distinct draft.",
+            "Creates a private pending draft and a one-time approval page. This call does NOT share the topic with the shared couple bot. Present the approval_url to the person and clearly say that nothing is shared yet. Only the human approval page can approve it. Include an Idempotency-Key header containing a fresh UUID for every distinct draft.",
           parameters: [
             {
               name: "Idempotency-Key",
@@ -155,7 +155,7 @@ export function openapiDocument(publicUrl: string) {
           operationId: "revokeMyTopic",
           summary: "Cancel my pending topic or withdraw my approved topic",
           description:
-            "Acts only on a topic owned by the authenticated person. A pending topic becomes cancelled; an approved topic becomes withdrawn and immediately disappears from the central couple bot's read results. It cannot affect the partner's topics.",
+            "Acts only on a topic owned by the authenticated person. A pending topic becomes cancelled; an approved topic becomes withdrawn and immediately disappears from the shared couple bot's read results. It cannot affect the partner's topics.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           responses: {
             "200": {
@@ -219,13 +219,13 @@ This is a private per-person connector for preparing topics for a couple's month
 Use only the four operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, and revokeMyTopic.
 
 Critical privacy rules:
-1. POST /v1/share-topics creates ONLY a pending approval draft. It does not share anything with the central couple bot.
+1. POST /v1/share-topics creates ONLY a pending approval draft. It does not share anything with the shared couple bot.
 2. After creating a draft, show the person the exact topic content and the approval_url. Say clearly: "まだ共有されていません。リンクを開いて承認すると共有されます。"
 3. You cannot approve a topic. There is intentionally no connector operation for approval. Do not call, automate, or assist submission of the approval URL. The person must review it in a browser and press the approval button.
 4. A topic is shared only after its status becomes approved. Before then, never say it has been shared.
 5. Send only the minimum information needed for the couple discussion. Do not include private medical, sexual, reproductive, financial, or third-party information unless the person explicitly insists that it is necessary.
 6. Always send a fresh UUID in the Idempotency-Key header for a distinct draft. Do not retry POST /v1/share-topics without the same Idempotency-Key.
-7. You can list and revoke only the authenticated person's topics. You cannot access the partner's topics or central shared topics.
+7. You can list and revoke only the authenticated person's topics. You cannot access the partner's topics or shared couple topics.
 8. Never paste or reveal the bearer token in chat. It must remain in Muse's Secure Credentials Store.
 
 Recommended flow:

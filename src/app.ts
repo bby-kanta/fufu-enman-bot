@@ -400,7 +400,7 @@ export function createApp() {
 
   app.get("/v1/central/shared-topics", async (c) => {
     if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
-      return problem(c, 401, "valid central-bot bearer token required");
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
     }
     const month = c.req.query("month");
     if (month && !monthQuerySchema.safeParse(month).success) {

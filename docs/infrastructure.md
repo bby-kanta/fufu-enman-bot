@@ -82,7 +82,7 @@ npm run smoke:remote
 WIFE_CONNECTOR_TOKEN=... HUSBAND_CONNECTOR_TOKEN=... npm run smoke:remote
 ```
 
-中央Bot確認も任意です。
+夫婦共有Bot確認も任意です。
 
 ```bash
 CENTRAL_API_KEY=... npm run smoke:remote
@@ -105,6 +105,8 @@ Gitに入れてはいけないもの:
 - Google OAuth secret
 
 `CENTRAL_API_KEY` はbootstrapが必要時だけ乱数生成してWorkers secretへ登録します。平文は出力しません。Dify連携時に必要になったら、その時点でローテーションしてDify側へ安全に登録します。
+
+なお、ユーザー向けの名称は「夫婦共有Bot」に統一します。一方、`CENTRAL_API_KEY`、`/v1/central/shared-topics`、監査ログの `central` は初期実装時点の内部識別子であり、デプロイ済みsecret・APIパス・DB制約との互換性のため残しています。内部識別子を将来変更する場合はエイリアスとDBマイグレーションを併用し、表記変更と混同しないようにしてください。
 
 将来 `DIFY_API_KEY` など自動生成できないsecretが必要になった場合は、同名の環境変数へ値を入れてbootstrapを実行すると、deploy時の一時secrets-file経由で登録できます。値は出力せず、一時ファイルもdeploy後に削除します。
 

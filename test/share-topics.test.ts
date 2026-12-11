@@ -100,7 +100,7 @@ describe("share topic API", () => {
     expect(invalid.status).toBe(401);
   });
 
-  it("keeps a created topic pending and invisible to the central bot until browser approval", async () => {
+  it("keeps a created topic pending and invisible to the shared couple bot until browser approval", async () => {
     const created = await createTopic();
     expect(created.status).toBe(201);
     const createdBody = await json(created);
@@ -144,7 +144,7 @@ describe("share topic API", () => {
     expect(crossRevoke.status).toBe(404);
   });
 
-  it("withdraws an approved topic so the central bot can no longer read it", async () => {
+  it("withdraws an approved topic so the shared couple bot can no longer read it", async () => {
     const createdBody = await json(await createTopic());
     await approve(createdBody.approval_url);
 
@@ -181,7 +181,7 @@ describe("share topic API", () => {
     expect(response.status).toBe(400);
   });
 
-  it("does not allow a personal token to read central shared topics", async () => {
+  it("does not allow a personal token to read shared couple topics", async () => {
     const response = await SELF.fetch("https://test.example.com/v1/central/shared-topics", { headers: auth(WIFE_TOKEN) });
     expect(response.status).toBe(401);
   });

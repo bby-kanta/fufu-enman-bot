@@ -92,7 +92,7 @@ Museのカスタム指示欄がない場合は、各Museとの最初の会話で
 - チェックを入れて「確認して共有する」を押す
 - 「共有が完了しました」が表示される
 
-### 4.4 中央Bot側で見えることを確認
+### 4.4 夫婦共有Bot側で見えることを確認
 
 ```bash
 curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics \
@@ -106,11 +106,11 @@ curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics
 - 夫Museでは妻の議題が見えない
 - 妻Museでは夫の議題が見えない
 - 夫トークンで妻のtopic idをrevokeしても404になる
-- 中央Botにはpending/cancelled/withdrawnが出ない
+- 夫婦共有Botにはpending/cancelled/withdrawnが出ない
 
 ### 4.6 取消し確認
 
-妻Museで取消し、中央一覧から消えることを確認します。
+妻Museで取消し、夫婦共有Botの一覧から消えることを確認します。
 
 ## 5. もしCustom Connectorが作れない場合
 

@@ -46,7 +46,7 @@ npm run db:create
 "database_id": "00000000-0000-0000-0000-000000000000"
 ```
 
-## 4. 中央Bot用トークンをsecretへ登録
+## 4. 夫婦共有Bot用トークンをsecretへ登録
 
 通常は `npm run bootstrap` に任せてください。`CENTRAL_API_KEY` がなければ乱数を生成し、平文を表示せずWorkers secretへ登録します。
 
@@ -126,7 +126,7 @@ curl https://api.example.com/v1/whoami \
   -H "Authorization: Bearer <妻トークン>"
 ```
 
-中央Bot用APIも確認します。
+夫婦共有Bot用APIも確認します。
 
 ```bash
 curl https://api.example.com/v1/central/shared-topics \
@@ -157,8 +157,8 @@ npm run dev
 
 1. `POST /v1/share-topics` がpending下書きだけを作る
 2. pendingは `/v1/central/shared-topics` に出ない
-3. ブラウザ承認後にだけ中央Bot向け一覧へ出る
+3. ブラウザ承認後にだけ夫婦共有Bot向け一覧へ出る
 4. 相手方トークンでは取消しできない（404）
-5. 本人が取消すと `withdrawn` になり中央Bot向け一覧から消える
+5. 本人が取消すと `withdrawn` になり夫婦共有Bot向け一覧から消える
 
 注意: `Python-urllib` 系User-AgentはCloudflare error 1010で遮断されることを確認しています。詳細は `docs/security.md` の「workers.devのBot遮断」を参照してください。

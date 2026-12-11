@@ -51,7 +51,7 @@ export function renderApprovalPage(row: ShareTopicRow, now: number, error?: stri
   const body = `<div class="card">
   <h1>共有内容の最終確認</h1>
   <p class="meta">提案者: ${row.role === "wife" ? "妻" : "夫"} / 対象月: ${escapeHtml(row.month_key)}</p>
-  <p class="notice"><strong>まだ共有されていません。</strong><br>下の内容を確認し、「確認して共有する」を押した時だけ、中央集権Botが読める共有領域に登録されます。個人Botとの会話履歴は共有されません。</p>
+  <p class="notice"><strong>まだ共有されていません。</strong><br>下の内容を確認し、「確認して共有する」を押した時だけ、夫婦共有Botが読める共有領域に登録されます。個人Botとの会話履歴は共有されません。</p>
   ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
   ${field("議題", row.title)}
   ${field("状況", row.situation)}
@@ -60,7 +60,7 @@ export function renderApprovalPage(row: ShareTopicRow, now: number, error?: stri
   ${field("望む結果", row.desired_outcome)}
   <form method="post" action="">
     <input type="hidden" name="content_hash" value="${escapeHtml(row.content_hash)}">
-    <label class="check"><input type="checkbox" name="confirm_share" value="yes" required> <span>上記の内容を確認し、中央集権Botに共有することに同意します。生理周期などの特別な個人情報や、話し合いに不要な個人情報が含まれていないことを確認しました。</span></label>
+    <label class="check"><input type="checkbox" name="confirm_share" value="yes" required> <span>上記の内容を確認し、夫婦共有Botに共有することに同意します。生理周期などの特別な個人情報や、話し合いに不要な個人情報が含まれていないことを確認しました。</span></label>
     <div class="actions">
       <button class="cancel" type="submit" name="action" value="cancel" formnovalidate>共有しないで取り消す</button>
       <button class="approve" type="submit" name="action" value="approve">確認して共有する</button>
@@ -73,9 +73,9 @@ export function renderApprovalPage(row: ShareTopicRow, now: number, error?: stri
 
 export function renderStatusPage(status: string): string {
   const messages: Record<string, [string, string]> = {
-    approved: ["共有が完了しました", "この議題は中央集権Botから参照できます。個人Botの会話履歴は共有されていません。"],
-    cancelled: ["共有は取り消されました", "この内容は中央集権Botに共有されません。"],
-    withdrawn: ["共有は取り消し済みです", "この議題は中央集権Botの参照対象から除外されています。"],
+    approved: ["共有が完了しました", "この議題は夫婦共有Botから参照できます。個人Botの会話履歴は共有されていません。"],
+    cancelled: ["共有は取り消されました", "この内容は夫婦共有Botに共有されません。"],
+    withdrawn: ["共有は取り消し済みです", "この議題は夫婦共有Botの参照対象から除外されています。"],
     expired: ["承認期限が切れています", "必要であれば、個人Botで新しい下書きを作成してください。"],
     pending: ["まだ承認されていません", "内容を確認して承認してください。"]
   };
