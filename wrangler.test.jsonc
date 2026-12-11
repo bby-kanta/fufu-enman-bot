@@ -1,0 +1,17 @@
+{
+  "name": "fufu-enman-api-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "PUBLIC_URL": "https://test.example.com",
+    "CENTRAL_API_KEY": "test-central-key"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fufu-enman-test-db",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

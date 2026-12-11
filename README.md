@@ -1,0 +1,121 @@
+# 夫婦円満Bot
+
+夫婦の月次ミーティングを支援するための、プライバシー優先のAI連携システムです。
+
+現在このリポジトリには、Phase 1〜2の中核になる **Muse Custom Connector用API + 承認済み議題の共有領域** を実装しています。
+
+## 現在の実装状態
+
+実装済み:
+
+- Muse専用の最小操作
+  - `GET /v1/whoami`
+  - `POST /v1/share-topics`（pending下書き作成。共有はされない）
+  - `GET /v1/share-topics`（本人の議題だけ）
+  - `POST /v1/share-topics/:id/revoke`（本人の取消しだけ）
+- 本人専用Bearerトークン認証
+  - リクエスト本文の `user_id` は使わず、トークンから本人を特定
+  - トークンはD1にハッシュ化して保存
+- 二段階承認
+  - Museはpending下書きしか作れない
+  - 本人がブラウザ確認ページで明示承認した時だけ `approved`
+  - `privacy_confirmation` のような自己申告フラグは受け付けない
+- 中央Bot用の分離された読み取りAPI
+  - `GET /v1/central/shared-topics`
+  - 中央Bot用トークンでのみアクセス可能
+  - `approved` かつ未取消しの議題だけ返す
+- D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
+- Cloudflare Workers/Vitestによる11件の統合テスト
+
+未実装:
+
+- Dify中央Bot連携（Phase 3）
+- LINE Webhook（Phase 4）
+- Google Calendar連携（Phase 5）
+- 月次自動化（Phase 6）
+
+## 最重要のプライバシー不変条件
+
+1. 妻のMuseは妻のトークンだけを使う
+2. 夫のMuseは夫のトークンだけを使う
+3. 個人Botの会話履歴はWorkers/D1/Dify/LINEへ送らない
+4. Museから送信されるのは最小化した議題本文だけ
+5. `POST /v1/share-topics` は共有ではなくpending下書き作成
+6. 中央Botが読めるのはブラウザ確認ページで承認された議題だけ
+7. 中央Bot・LINEグループから個人Botの相談内容は参照できない
+8. 生理周期などの特別な個人情報は共有領域に保存しない
+
+## ローカル開発
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars
+npm run seed:local
+npm run dev
+```
+
+ローカルトークン（`npm run seed:local` の出力にも表示されます）:
+
+- 妻: `feb_dev_wife_token`
+- 夫: `feb_dev_husband_token`
+- 中央Bot: `.dev.vars` の `CENTRAL_API_KEY`
+
+例:
+
+```bash
+curl http://localhost:8787/v1/whoami \
+  -H "Authorization: Bearer feb_dev_wife_token"
+
+curl http://localhost:8787/v1/share-topics \
+  -X POST \
+  -H "Authorization: Bearer feb_dev_wife_token" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: local-test-001" \
+  -d '{
+    "title":"家事分担について",
+    "situation":"最近、家事の負担に偏りを感じている",
+    "feelings_or_impact":"自分ばかり負担しているように感じて疲れている",
+    "request":"家事の分担について改めて相談したい",
+    "desired_outcome":"双方が納得できる家事分担を決めたい"
+  }'
+```
+
+返ってきた `approval_url` をブラウザで開き、チェックボックスを入れて承認すると中央共有領域に登録されます。
+
+中央Botとして読む例:
+
+```bash
+curl http://localhost:8787/v1/central/shared-topics \
+  -H "Authorization: Bearer dev-central-key-change-me"
+```
+
+## 検証
+
+```bash
+npm run typecheck
+npm test
+npm audit
+```
+
+現時点では `npm audit` は0件です。依存は`ws`の脆弱性回避のため `overrides.ws = 8.23.1` を設定しています。
+
+## ディレクトリ
+
+```text
+src/                  Cloudflare Workers API
+migrations/           D1マイグレーション
+test/                 Workersランタイム統合テスト
+scripts/              トークン発行・ローカルseed
+prompts/              Muse/Dify用プロンプト
+docs/                 設計・セットアップ・運用手順
+```
+
+## 次にやること
+
+1. Cloudflareアカウントを作成し、D1データベースを作る
+2. 独自ドメインまたはPoC用 `workers.dev` にデプロイする
+3. 妻・夫それぞれのMuse用トークンを発行する
+4. Muse Custom Connectorを登録し、`whoami` とpending作成を検証する
+5. Dify中央Botを構築する
+
+詳細は `docs/setup-cloudflare.md` と `docs/muse-setup.md` を参照してください。

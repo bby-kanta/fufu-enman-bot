@@ -1,0 +1,121 @@
+# システムアーキテクチャ
+
+## 1. 論理構成
+
+```text
+妻
+ |
+ | 個人相談（外部に送信しない）
+ v
+妻専用Muse
+ |
+ | 必要最小限の議題だけを pending 下書きとして送信
+ | Authorization: Bearer <妻専用トークン>
+ v
+Cloudflare Workers ------------------+
+ |                                   |
+ | pending保存                        | 中央Bot用トークンで approved だけ読取
+ v                                   |
+Cloudflare D1                        v
+ |                               Dify Cloud（中央集権Bot）
+ |                                   |
+ |<--------- アジェンダ等（Phase 3）---+
+ |
+ | 本人がブラウザ確認ページで明示承認
+ v
+pending -> approved
+
+夫側も同じ構成
+
+Phase 4以降:
+Workers -> LINE Messaging API -> 夫婦グループ
+Workers -> Google Calendar API -> 共有カレンダー
+```
+
+## 2. MuseからDify/LINEへ直接送らない理由
+
+Museは個人の相談相手であり、中央共有領域や夫婦グループへの投稿権限を直接持たせない方が安全です。
+
+- 妻・夫それぞれのMuseには本人専用トークンだけを持たせる
+- Museが呼べるのはWorkersの少数操作だけ
+- Dify APIキー、LINEチャネルシークレット、中央Bot用トークンはMuseに渡さない
+- Workersが認証・認可・入力検証・監査ログ・最小化を強制する
+
+## 3. 共有ライフサイクル
+
+```text
+Museが下書き作成
+  status=pending
+  central botからは見えない
+        |
+        v
+本人が approval_url を開く
+        |
+        +-- 共有しない -> cancelled
+        |
+        +-- 承認する -> approved
+                          central botが読める
+                                |
+                                v
+                          本人が取消し -> withdrawn
+                          central botから消える
+```
+
+期限切れのpendingは `expired` として扱います。期限切れ状態はDB上のstatusを書き換えず、API表示時に判定します。
+
+## 4. 編集ではなく再承認
+
+承認後の本文をMuseやAPI経由で上書きすると、本人が承認した内容と中央Botが読む内容がズレます。そのため更新APIは用意せず、次の運用にします。
+
+1. 旧議題をwithdrawnにする
+2. 修正した内容で新しいpending下書きを作る
+3. 再度ブラウザで承認する
+
+## 5. データ分離
+
+### 個人Botがアクセスできるもの
+
+- 自分のpending/approved/cancelled/withdrawn/expired議題
+- 自分の議題の取消し
+
+### 個人Botがアクセスできないもの
+
+- 相手の議題
+- 中央共有議題一覧
+- Dify API
+- LINE送信
+- 承認操作
+
+### 中央Botがアクセスできるもの
+
+- `approved` で未取消しの議題
+- 提案者role（wife/husband）
+- 共有に必要な5項目だけ
+
+### 中央Botがアクセスできないもの
+
+- pending議題
+- cancelled/withdrawn議題
+- 個人Botの会話履歴
+- 個人Bot用トークン
+- 承認URL
+
+## 6. 今後のDify/LINEの責務
+
+### Dify
+
+ステートレスな中央集権Botとして扱います。Dify自体を永続DBにせず、Workersから渡された承認済み議題を使って以下を生成します。
+
+- 類似議題の統合
+- 優先順位付け
+- アジェンダ
+- ファシリテーション質問
+- 合意事項/保留事項の草案
+
+### LINE
+
+LINEは中央Botとの対話・通知専用です。個人Botの相談内容は送りません。Webhook署名はWorkersで検証します。
+
+### Google Calendar
+
+カレンダー連携はPhase 5で行います。妻の生理周期などは中央へ送らず、妻専用Museが候補日だけを生成し、その候補日だけを共有対象にします。

@@ -1,0 +1,121 @@
+# セキュリティ・プライバシー設計
+
+## 1. 脅威モデル
+
+このシステムで特に防ぐべきもの:
+
+- 妻の個人相談内容が夫に見える
+- 夫の個人相談内容が妻に見える
+- 個人Botとの会話が中央BotやLINEグループへ漏える
+- Museが本人の明示承認なしに議題を共有する
+- プロンプトインジェクションやモデルの誤動作で共有が実行される
+- APIトークンがチャット・ログ・フロントエンドに露出する
+- Dify/LINE/Googleの秘密情報がMuseに露出する
+- 重複送信で同じ議題が複数登録される
+
+## 2. トークン分離
+
+### 個人Muse用トークン
+
+- 妻・夫それぞれに別トークンを発行する
+- 長いランダム文字列とし、D1にはSHA-256ハッシュだけを保存する
+- 認証時はトークンからユーザーを特定する
+- リクエスト本文の `user_id` は一切信用しない
+- MuseのSecure Credentials Storeにだけ保存する
+- チャット本文やプロンプトへ貼らない
+
+### 中央Bot用トークン
+
+- `CENTRAL_API_KEY` としてWorkers secretに保存する
+- 個人Museには渡さない
+- できることは `approved` 議題の読み取りだけ（現時点）
+- 将来アジェンダ書き込みを追加する場合も専用scopeに限定する
+
+## 3. 承認をサーバー側イベントにする
+
+`privacy_confirmation: true` やMuse生成の `approval_token` は、サーバーから見ると本人操作の証拠になりません。トークンを持つMuseが送信したことしか証明できないためです。
+
+そこで本実装では次の二段階にしています。
+
+1. Museが `POST /v1/share-topics` でpending下書きを作成する
+2. Workersが一度だけ表示される `approval_url` を返す
+3. 本人がブラウザで内容を確認する
+4. チェックボックスを入れ、承認ボタンを押す
+5. Workersが `pending -> approved` に遷移させる
+6. この時点で初めて中央Botの読取対象になる
+
+Muse向けOpenAPIには承認操作を公開していません。`llms.txt` でも承認URLの自動送信を禁止しています。
+
+### 残存リスク
+
+Custom Connectorとして動くMuseが指示に反し、確認ページへ自動POSTする可能性を技術的に100%排除できるわけではありません。ただし、次の多層防御でリスクを下げています。
+
+- OpenAPIに承認操作を載せない
+- 承認URLを冪等リプレイで再表示しない
+- HTMLフォームのチェックボックスを必須にする
+- content hashを照合する
+- approval tokenをハッシュ保存する
+- 承認・取消しを監査ログに残す
+
+さらに強める場合は、Phase 4でLINEの個人トークへ確認ボタンを送り、ブラウザではなくLINE個人トーク上の操作を必須にできます。
+
+## 4. データ最小化
+
+共有対象は次の5項目だけです。
+
+- `title`
+- `situation`
+- `feelings_or_impact`
+- `request`
+- `desired_outcome`
+
+個人Botとの会話全文、音声、メモ、生理周期、医療情報、第三者の個人情報は送信しません。
+
+APIはstrict schemaでバリデーションし、`privacy_confirmation` などの未知フィールドを拒否します。
+
+## 5. 冪等性と重複防止
+
+- Museは下書きごとにUUIDを `Idempotency-Key` ヘッダーへ入れる
+- 同一ユーザー・同一キー・同一本文なら重複登録しない
+- 同一キーで異なる本文なら409で拒否する
+- 本文ハッシュを保存し、承認時のhidden fieldと照合する
+
+## 6. 監査ログ
+
+以下を記録します。
+
+- pending下書き作成
+- ブラウザ承認
+- ブラウザ取消し
+- 本人による取消し/withdraw
+- 中央Botによるapproved議題の読取
+
+監査ログには議題本文・トークン・承認URLを保存しません。
+
+## 7. セキュリティヘッダーとレート制限
+
+- `nosniff`
+- `no-referrer`
+- `X-Frame-Options: DENY`
+- CSPで外部リソース読込を禁止
+- API応答を `no-store`
+- 簡易IP/userレート制限
+
+レート制限はWorkers isolate内のbest-effortです。本番ではCloudflare WAF/Rate Limiting Rulesで補強できます。
+
+## 8. 秘密情報の保管
+
+| 秘密情報 | 保存場所 | Museに渡すか |
+|---|---|---|
+| 妻専用connector token | 妻のMuse Secure Credentials Store + D1にはhash | 妻Museのみ |
+| 夫専用connector token | 夫のMuse Secure Credentials Store + D1にはhash | 夫Museのみ |
+| CENTRAL_API_KEY | Workers secret | 渡さない |
+| Dify API key | Workers secret | 渡さない |
+| LINE channel secret/access token | Workers secret | 渡さない |
+| Google OAuth client secret | Workers secretまたはGCP側管理 | 渡さない |
+
+## 9. 独自ドメイン
+
+Muse側の情報では、Custom Connector登録後にホストや認証方式を変えると再登録が必要になる可能性があります。そのため本番では最初から `api.example.com` のような固定ドメインを使うことを推奨します。
+
+ただし、初回PoCでは `*.workers.dev` を使って接続可否だけ確認し、本番移行時にConnectorを再登録する割り切りも可能です。
