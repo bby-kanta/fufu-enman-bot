@@ -72,3 +72,38 @@ export function centralTopic(row: ShareTopicRow, now: number) {
     approved_at: topic.approved_at
   };
 }
+
+export interface ActionItemRow {
+  id: string;
+  month_key: string;
+  topic: string;
+  decision: string;
+  assignee_role: "wife" | "husband" | "both";
+  due_date: string | null;
+  check_next_month: number;
+  status: "open" | "done";
+  dedupe_key: string;
+  dify_conversation_id: string | null;
+  dify_message_id: string | null;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+  completed_at: number | null;
+  completed_by_user_id: string | null;
+}
+
+export function publicActionItem(row: ActionItemRow) {
+  return {
+    id: row.id,
+    month_key: row.month_key,
+    topic: row.topic,
+    decision: row.decision,
+    assignee_role: row.assignee_role,
+    due_date: row.due_date,
+    check_next_month: row.check_next_month === 1,
+    status: row.status,
+    created_at: isoFromUnix(row.created_at),
+    updated_at: isoFromUnix(row.updated_at),
+    completed_at: isoFromUnix(row.completed_at)
+  };
+}

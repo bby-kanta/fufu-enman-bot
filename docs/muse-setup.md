@@ -32,7 +32,7 @@ Authentication:
 - Never ask me to paste the token into chat, and never reveal it back to me.
 
 Operational limits:
-- Use only whoami, createShareTopic, listMyTopics, and revokeMyTopic.
+- Use only whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, and completeMyActionItem.
 - Do not create a generic curl or arbitrary HTTP capability.
 - POST /v1/share-topics creates only a pending approval draft; it never shares directly.
 - Never call, automate, or submit the approval URL. The human must open it in a browser and approve it.
@@ -60,9 +60,18 @@ Create a custom REST connector named "Fufu Enman Husband Connector".
 
 作成済みサブエージェントの指示を直接編集せず、原則としてGitHub側を更新し、差分を確認してからサブエージェントへ反映します。定期更新タスクを使う場合も、無言で上書きせず本人承認を挟んでください。
 
-## 5. 最小PoC手順
+## 5. 週次TODOリマインド
 
-### 4.1 whoami
+`prompts/create-personal-muse-agent.md` には、毎週日曜 09:10 JSTに個人MuseがTODOを確認する定期タスク指示を含めています。Museは `listMyActionItems` を `status=open` / `scope=mine` で呼び、自分担当または夫婦双方担当の未完了TODOだけを確認します。
+
+- TODOは夫婦の共有ミーティングで合意した内容だけです
+- 個人Museの相談内容や未承認の議題は含まれません
+- 相手担当のTODOを見る `scope=all` は、本人が明示的に求めた時だけ使います
+- `completeMyActionItem` は本人が「やった」「完了にして」と明示した時だけ使います
+
+## 6. 最小PoC手順
+
+### 6.1 whoami
 
 各Museで聞きます。
 
@@ -76,7 +85,7 @@ Create a custom REST connector named "Fufu Enman Husband Connector".
 - 夫Muse -> husband
 - トークンが一切表示されない
 
-### 4.2 pending下書き作成
+### 6.2 pending下書き作成
 
 妻Museで例を試します。
 
@@ -91,14 +100,14 @@ Create a custom REST connector named "Fufu Enman Husband Connector".
 - 応答が「まだ共有されていません」となる
 - `approval_url` が提示される
 
-### 4.3 ブラウザ承認
+### 6.3 ブラウザ承認
 
 - URLをブラウザで開く
 - 内容を確認する
 - チェックを入れて「確認して共有する」を押す
 - 「共有が完了しました」が表示される
 
-### 4.4 夫婦共有Bot側で見えることを確認
+### 6.4 夫婦共有Bot側で見えることを確認
 
 ```bash
 curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics \
@@ -107,18 +116,18 @@ curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics
 
 承認した議題だけが返ることを確認します。
 
-### 4.5 分離確認
+### 6.5 分離確認
 
 - 夫Museでは妻の議題が見えない
 - 妻Museでは夫の議題が見えない
 - 夫トークンで妻のtopic idをrevokeしても404になる
 - 夫婦共有Botにはpending/cancelled/withdrawnが出ない
 
-### 4.6 取消し確認
+### 6.6 取消し確認
 
 妻Museで取消し、夫婦共有Botの一覧から消えることを確認します。
 
-## 6. もしCustom Connectorが作れない場合
+## 7. もしCustom Connectorが作れない場合
 
 暫定運用として、個人Museが生成した5項目の共有文を本人が確認し、手動でcurlまたは簡易フォームに貼り付けます。ただしこれはPoC前の代替です。
 

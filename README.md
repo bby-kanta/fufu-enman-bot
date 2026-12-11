@@ -29,11 +29,14 @@
 - D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
 - Cloudflare Workers/Vitestによる11件の統合テスト
 - Dify夫婦共有BotアプリのDSL管理・import/publish自動化
+- Workers経由でDifyへ承認済み議題だけを渡す中央API
+- 合意事項/TODOのD1永続化、個人Muse向けTODO確認・完了API
+- 個人Muse向け週次TODOリマインドの正本プロンプト
 
 未実装:
 
-- WorkersからDify Service APIへの連携（Phase 3）
-- 合意事項/TODOの永続化と週次リマインド
+- Dify Service API keyの発行とWorkers secret登録（Difyコンソールで1回だけ必要）
+- Dify実機連携smoke test
 - LINE Webhook（Phase 4）
 - Google Calendar連携（Phase 5）
 - 月次自動化（Phase 6）
@@ -129,10 +132,10 @@ docs/                 設計・セットアップ・運用手順
 
 ## 次にやること
 
-1. 妻・夫それぞれの専用Museサブエージェントを作成する
-2. 妻・夫それぞれのMuseにCustom Connectorを登録する
-3. `whoami`、pending作成、ブラウザ承認、分離確認の実機PoCを行う
-4. Dify夫婦共有Botを構築する
+1. Dify Service API keyを発行し、Workers secret `DIFY_API_KEY`へ登録する
+2. `npm run bootstrap`でマイグレーションとデプロイを行い、Dify実機連携をsmoke testする
+3. 妻Muse専用サブエージェントを作成し、connector登録と実機PoCを行う
+4. 夫Museのconnectorを新しいOpenAPIへ更新し、週次TODO確認を有効化する
 5. LINE連携を行う
 
-詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md` を参照してください。
+詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md`、`docs/dify.md`、`docs/action-items.md` を参照してください。

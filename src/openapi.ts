@@ -33,6 +33,23 @@ const topicSchema = {
   }
 } as const;
 
+const actionItemSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    month_key: { type: "string" },
+    topic: { type: "string" },
+    decision: { type: "string" },
+    assignee_role: { type: "string", enum: ["wife", "husband", "both"] },
+    due_date: { type: ["string", "null"] },
+    check_next_month: { type: "boolean" },
+    status: { type: "string", enum: ["open", "done"] },
+    created_at: { type: "string", format: "date-time" },
+    updated_at: { type: "string", format: "date-time" },
+    completed_at: { type: ["string", "null"], format: "date-time" }
+  }
+} as const;
+
 const problemSchema = {
   type: "object",
   properties: {
@@ -174,6 +191,75 @@ export function openapiDocument(publicUrl: string) {
             "409": { $ref: "#/components/responses/Conflict" }
           }
         }
+      },
+      "/v1/action-items": {
+        get: {
+          operationId: "listMyActionItems",
+          summary: "List action items assigned to me from shared meeting agreements",
+          description:
+            "Read-only. By default returns open action items assigned to the authenticated person or to both partners. These items come only from agreements made in the shared couple meeting; they never include personal bot conversations. Use scope=all only when the person explicitly asks to see the partner's shared action items too.",
+          parameters: [
+            {
+              name: "status",
+              in: "query",
+              required: false,
+              schema: { type: "string", enum: ["open", "done", "all"], default: "open" }
+            },
+            {
+              name: "scope",
+              in: "query",
+              required: false,
+              schema: { type: "string", enum: ["mine", "all"], default: "mine" }
+            }
+          ],
+          responses: {
+            "200": {
+              description: "Visible action items",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      action_items: { type: "array", items: { $ref: "#/components/schemas/ActionItem" } }
+                    }
+                  }
+                }
+              }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" }
+          },
+          "x-idempotent": true
+        }
+      },
+      "/v1/action-items/{id}/complete": {
+        post: {
+          operationId: "completeMyActionItem",
+          summary: "Mark my action item as complete",
+          description:
+            "Marks an open action item as done. The authenticated person can complete items assigned to their own role or to both partners, but cannot complete an item assigned only to the partner. Repeating completion is idempotent.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": {
+              description: "Action item completed or already complete",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      already_completed: { type: "boolean" },
+                      action_item: { $ref: "#/components/schemas/ActionItem" }
+                    }
+                  }
+                }
+              }
+            },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "403": { $ref: "#/components/responses/Forbidden" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "409": { $ref: "#/components/responses/Conflict" }
+          }
+        }
       }
     },
     components: {
@@ -187,6 +273,7 @@ export function openapiDocument(publicUrl: string) {
       schemas: {
         ShareTopicInput: shareTopicInputSchema,
         Topic: topicSchema,
+        ActionItem: actionItemSchema,
         Problem: problemSchema
       },
       responses: {
@@ -196,6 +283,10 @@ export function openapiDocument(publicUrl: string) {
         },
         Unauthorized: {
           description: "Missing, invalid, or revoked connector token",
+          content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } }
+        },
+        Forbidden: {
+          description: "The authenticated person cannot perform this operation on the resource",
           content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } }
         },
         NotFound: {
@@ -215,8 +306,8 @@ export function openapiDocument(publicUrl: string) {
 export function llmsTxt(publicUrl: string): string {
   return `# Fufu Enman Bot Personal Connector
 
-This is a private per-person connector for preparing topics for a couple's monthly meeting.
-Use only the four operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, and revokeMyTopic.
+This is a private per-person connector for preparing topics for a couple's monthly meeting and checking shared meeting action items.
+Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, and completeMyActionItem.
 
 Critical privacy rules:
 1. POST /v1/share-topics creates ONLY a pending approval draft. It does not share anything with the shared couple bot.
@@ -225,8 +316,10 @@ Critical privacy rules:
 4. A topic is shared only after its status becomes approved. Before then, never say it has been shared.
 5. Send only the minimum information needed for the couple discussion. Do not include private medical, sexual, reproductive, financial, or third-party information unless the person explicitly insists that it is necessary.
 6. Always send a fresh UUID in the Idempotency-Key header for a distinct draft. Do not retry POST /v1/share-topics without the same Idempotency-Key.
-7. You can list and revoke only the authenticated person's topics. You cannot access the partner's topics or shared couple topics.
-8. Never paste or reveal the bearer token in chat. It must remain in Muse's Secure Credentials Store.
+7. You can list and revoke only the authenticated person's topics. You cannot access the partner's private topics or shared couple topics.
+8. listMyActionItems returns only TODOs recorded from shared meeting agreements. Use scope=mine by default. Do not use scope=all unless the person explicitly asks to see the partner's shared TODOs too.
+9. completeMyActionItem may be used only after the person clearly says that the item is done. Do not mark items complete merely because time has passed.
+10. Never paste or reveal the bearer token in chat. It must remain in Muse's Secure Credentials Store.
 
 Recommended flow:
 - Help the person organize feelings, facts, request, and desired outcome.
@@ -234,5 +327,6 @@ Recommended flow:
 - Create the pending draft.
 - Present the approval URL and stop. Wait for the person to approve in the browser.
 - If they ask later, use listMyTopics to confirm whether it is approved, pending, withdrawn, cancelled, or expired.
+- For a weekly TODO reminder, call listMyActionItems with status=open and scope=mine. Summarize only the open items, due dates, and suggested next small action. Ask before using completeMyActionItem.
 `;
 }

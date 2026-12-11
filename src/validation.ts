@@ -15,3 +15,59 @@ export const shareTopicInputSchema = z
 export type ShareTopicInput = z.infer<typeof shareTopicInputSchema>;
 
 export const monthQuerySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+export const difyTaskSchema = z.enum(["agenda", "facilitate", "summarize_agreements"]);
+
+export const centralDifyChatInputSchema = z
+  .object({
+    task: difyTaskSchema,
+    query: boundedText(4000),
+    month: monthQuerySchema.optional(),
+    conversation_id: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+
+export const summarizeMeetingInputSchema = z
+  .object({
+    conversation_id: z.string().trim().min(1).max(128),
+    month: monthQuerySchema.optional()
+  })
+  .strict();
+
+const dateSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+const optionalDateSchema = z.union([dateSchema, z.literal(""), z.null()]).optional();
+const ownerSchema = z.preprocess((value) => {
+  if (value === "夫") return "husband";
+  if (value === "妻") return "wife";
+  if (value === "双方" || value === "二人") return "both";
+  return value;
+}, z.enum(["wife", "husband", "both"]));
+
+export const agreementSchema = z
+  .object({
+    topic: boundedText(160),
+    decision: boundedText(1200),
+    owner: ownerSchema,
+    due: optionalDateSchema,
+    check_next_month: z.boolean().default(true)
+  })
+  .strict();
+
+export const meetingSummarySchema = z
+  .object({
+    agreements: z.array(agreementSchema).max(20),
+    deferred: z
+      .array(
+        z
+          .object({
+            topic: boundedText(160),
+            reason: boundedText(600)
+          })
+          .strict()
+      )
+      .max(20)
+      .default([])
+  })
+  .strict();
+
+export type MeetingSummary = z.infer<typeof meetingSummarySchema>;

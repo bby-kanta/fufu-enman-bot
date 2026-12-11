@@ -2,18 +2,35 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { authenticateCentral, authenticateUser } from "./auth.js";
 import { canonicalContentHash, randomId, randomToken, sha256Hex } from "./crypto.js";
-import { centralTopic, effectiveStatus, publicTopic, type AuthUser, type ShareTopicRow } from "./db.js";
+import {
+  centralTopic,
+  effectiveStatus,
+  publicActionItem,
+  publicTopic,
+  type ActionItemRow,
+  type AuthUser,
+  type ShareTopicRow
+} from "./db.js";
+import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject } from "./dify.js";
 import { llmsTxt, openapiDocument } from "./openapi.js";
 import { problem } from "./problem.js";
 import { clientIp, takeRateLimit } from "./ratelimit.js";
 import { currentJapanMonthKey, unixNow } from "./time.js";
-import { monthQuerySchema, shareTopicInputSchema } from "./validation.js";
+import {
+  centralDifyChatInputSchema,
+  meetingSummarySchema,
+  monthQuerySchema,
+  shareTopicInputSchema,
+  summarizeMeetingInputSchema
+} from "./validation.js";
 import { renderApprovalPage, renderInvalidPage, renderStatusPage } from "./approval.js";
 
 export interface Env {
   DB: D1Database;
   PUBLIC_URL: string;
   CENTRAL_API_KEY: string;
+  DIFY_API_KEY?: string;
+  DIFY_API_BASE_URL?: string;
 }
 
 const APP_NAME = "fufu-enman-api";
@@ -155,6 +172,61 @@ async function transitionApprovalToken(
   return (results[0]?.meta?.changes ?? 0) === 1;
 }
 
+async function approvedTopicRows(db: D1Database, month: string | undefined, limit = 100): Promise<ShareTopicRow[]> {
+  const params: unknown[] = [];
+  let sql = "SELECT * FROM share_topics WHERE status = 'approved'";
+  if (month) {
+    sql += " AND month_key = ?";
+    params.push(month);
+  }
+  sql += " ORDER BY month_key DESC, created_at ASC LIMIT ?";
+  params.push(limit);
+  const result = await db.prepare(sql).bind(...params).all<ShareTopicRow>();
+  return result.results ?? [];
+}
+
+function difyFailureResponse(c: Context, error: unknown): Response {
+  if (error instanceof DifyNotConfiguredError) {
+    return problem(c, 503, "Dify API key is not configured on this Worker");
+  }
+  if (error instanceof DifyApiError) {
+    return problem(c, 502, `Dify API request failed with HTTP ${error.status}`);
+  }
+  if (error instanceof Error && error.name === "AbortError") {
+    return problem(c, 504, "Dify API request timed out");
+  }
+  return problem(c, 502, "Dify API request failed");
+}
+
+async function difyChatOrResponse(
+  c: Context,
+  input: {
+    task: "agenda" | "facilitate" | "summarize_agreements";
+    month: string;
+    topicsJson: string;
+    query: string;
+    conversationId?: string;
+  }
+) {
+  try {
+    return await callDifyChat({
+      apiKey: c.env.DIFY_API_KEY,
+      baseUrl: c.env.DIFY_API_BASE_URL,
+      task: input.task,
+      month: input.month,
+      topicsJson: input.topicsJson,
+      query: input.query,
+      conversationId: input.conversationId
+    });
+  } catch (error) {
+    return difyFailureResponse(c, error);
+  }
+}
+
+function canAccessActionItem(row: ActionItemRow, role: "wife" | "husband"): boolean {
+  return row.assignee_role === "both" || row.assignee_role === role;
+}
+
 function validateIdempotencyKey(value: string | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
@@ -211,7 +283,7 @@ export function createApp() {
     return c.json({
       role: user.role,
       display_name: user.display_name,
-      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic"],
+      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem"],
       privacy: {
         can_read_partner_topics: false,
         central_bot_reads_only_approved_topics: true
@@ -434,6 +506,263 @@ export function createApp() {
         includes_personal_bot_conversations: false
       }
     });
+  });
+
+  app.post("/v1/central/dify/chat", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    if (!takeRateLimit("central:dify-chat", 30, 60_000)) {
+      return problem(c, 429, "too many Dify requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = centralDifyChatInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+
+    const month = parsed.data.month ?? currentJapanMonthKey();
+    const rows = await approvedTopicRows(c.env.DB, month);
+    const now = unixNow();
+    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, now)));
+    const result = await difyChatOrResponse(c, {
+      task: parsed.data.task,
+      month,
+      topicsJson,
+      query: parsed.data.query,
+      conversationId: parsed.data.conversation_id
+    });
+    if (result instanceof Response) return result;
+
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "central-bot",
+      action: "central_dify_chat_completed",
+      targetId: result.conversationId,
+      targetType: "dify_conversation",
+      metadata: { task: parsed.data.task, month, topic_count: rows.length }
+    });
+
+    return c.json({
+      answer: result.answer,
+      conversation_id: result.conversationId,
+      message_id: result.messageId,
+      task: parsed.data.task,
+      month,
+      topic_count: rows.length,
+      privacy: {
+        sent_only_approved_topics: true,
+        includes_personal_bot_conversations: false
+      }
+    });
+  });
+
+  app.post("/v1/central/meetings/summarize", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    if (!takeRateLimit("central:dify-summarize", 10, 60_000)) {
+      return problem(c, 429, "too many summary requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsedInput = summarizeMeetingInputSchema.safeParse(raw);
+    if (!parsedInput.success) {
+      const detail = parsedInput.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+
+    const month = parsedInput.data.month ?? currentJapanMonthKey();
+    const rows = await approvedTopicRows(c.env.DB, month);
+    const now = unixNow();
+    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, now)));
+    const result = await difyChatOrResponse(c, {
+      task: "summarize_agreements",
+      month,
+      topicsJson,
+      conversationId: parsedInput.data.conversation_id,
+      query:
+        "これまでの会話内容から、合意事項と保留事項を抽出してください。必ず指定されたJSONオブジェクトだけを返し、Markdownコードフェンスや説明文は付けないでください。ownerはwife/husband/bothのいずれかにしてください。"
+    });
+    if (result instanceof Response) return result;
+
+    let summaryRaw: unknown;
+    try {
+      summaryRaw = extractJsonObject(result.answer);
+    } catch {
+      return problem(c, 502, "Dify summary response was not valid JSON");
+    }
+    const parsedSummary = meetingSummarySchema.safeParse(summaryRaw);
+    if (!parsedSummary.success) {
+      return problem(c, 502, "Dify summary JSON did not match the expected agreement schema");
+    }
+
+    const statements = [];
+    const dedupeKeys: string[] = [];
+    for (const agreement of parsedSummary.data.agreements) {
+      const dueDate = agreement.due || null;
+      const dedupeKey = await sha256Hex(
+        JSON.stringify([month, agreement.topic, agreement.decision, agreement.owner, dueDate])
+      );
+      dedupeKeys.push(dedupeKey);
+      statements.push(
+        c.env.DB
+          .prepare(
+            `INSERT INTO action_items (
+              id, month_key, topic, decision, assignee_role, due_date, check_next_month, status,
+              dedupe_key, dify_conversation_id, dify_message_id, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 'central-bot', ?, ?)
+            ON CONFLICT(dedupe_key) DO UPDATE SET
+              topic = excluded.topic,
+              decision = excluded.decision,
+              assignee_role = excluded.assignee_role,
+              due_date = excluded.due_date,
+              check_next_month = excluded.check_next_month,
+              dify_conversation_id = excluded.dify_conversation_id,
+              dify_message_id = excluded.dify_message_id,
+              updated_at = excluded.updated_at`
+          )
+          .bind(
+            randomId("action"),
+            month,
+            agreement.topic,
+            agreement.decision,
+            agreement.owner,
+            dueDate,
+            agreement.check_next_month ? 1 : 0,
+            dedupeKey,
+            result.conversationId,
+            result.messageId,
+            now,
+            now
+          )
+      );
+    }
+    if (statements.length) await c.env.DB.batch(statements);
+
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "central-bot",
+      action: "meeting_action_items_imported",
+      targetId: result.conversationId,
+      targetType: "dify_conversation",
+      metadata: {
+        month,
+        agreement_count: parsedSummary.data.agreements.length,
+        deferred_count: parsedSummary.data.deferred.length
+      }
+    });
+
+    let items: ActionItemRow[] = [];
+    if (dedupeKeys.length) {
+      const placeholders = dedupeKeys.map(() => "?").join(", ");
+      const stored = await c.env.DB
+        .prepare(`SELECT * FROM action_items WHERE dedupe_key IN (${placeholders}) ORDER BY created_at ASC`)
+        .bind(...dedupeKeys)
+        .all<ActionItemRow>();
+      items = stored.results ?? [];
+    }
+
+    return c.json({
+      month,
+      conversation_id: result.conversationId,
+      message_id: result.messageId,
+      action_items: items.map(publicActionItem),
+      deferred: parsedSummary.data.deferred,
+      imported_count: items.length
+    });
+  });
+
+  app.get("/v1/action-items", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+
+    const status = c.req.query("status") ?? "open";
+    const scope = c.req.query("scope") ?? "mine";
+    if (!["open", "done", "all"].includes(status)) {
+      return problem(c, 400, "status must be open, done, or all");
+    }
+    if (!["mine", "all"].includes(scope)) {
+      return problem(c, 400, "scope must be mine or all");
+    }
+
+    const params: unknown[] = [];
+    const where: string[] = [];
+    if (status !== "all") {
+      where.push("status = ?");
+      params.push(status);
+    }
+    if (scope === "mine") {
+      where.push("(assignee_role = 'both' OR assignee_role = ?)");
+      params.push(user.role);
+    }
+    const sql = `SELECT * FROM action_items${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
+      ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date ASC, created_at ASC LIMIT 100`;
+    const result = await c.env.DB.prepare(sql).bind(...params).all<ActionItemRow>();
+
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "action_items_listed",
+      targetId: user.role,
+      targetType: "action_item_query",
+      metadata: { count: result.results?.length ?? 0, status, scope }
+    });
+
+    return c.json({
+      action_items: (result.results ?? []).map(publicActionItem),
+      privacy: {
+        scope,
+        includes_only_shared_meeting_agreements: true,
+        includes_personal_bot_conversations: false
+      }
+    });
+  });
+
+  app.post("/v1/action-items/:id/complete", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    const itemId = c.req.param("id");
+    const row = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
+    if (!row) return problem(c, 404, "action item not found");
+    if (!canAccessActionItem(row, user.role)) {
+      return problem(c, 403, "this action item is assigned to the partner");
+    }
+    if (row.status === "done") {
+      return c.json({ already_completed: true, action_item: publicActionItem(row) });
+    }
+
+    const now = unixNow();
+    const update = await c.env.DB
+      .prepare(
+        `UPDATE action_items
+         SET status = 'done', completed_at = ?, completed_by_user_id = ?, updated_at = ?
+         WHERE id = ? AND status = 'open'`
+      )
+      .bind(now, user.id, now, itemId)
+      .run();
+    if ((update.meta?.changes ?? 0) !== 1) {
+      return problem(c, 409, "action item state changed; refresh and try again");
+    }
+
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "action_item_completed",
+      targetId: itemId,
+      targetType: "action_item",
+      metadata: { role: user.role, assignee_role: row.assignee_role }
+    });
+
+    const updated = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
+    if (!updated) return problem(c, 404, "action item not found");
+    return c.json({ already_completed: false, action_item: publicActionItem(updated) });
   });
 
   app.get("/approve/:token", async (c) => {

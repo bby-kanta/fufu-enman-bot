@@ -1,3 +1,6 @@
 PUBLIC_URL=http://localhost:8787
 # Copy to .dev.vars for local development. Never commit real secrets.
 CENTRAL_API_KEY=dev-central-key-change-me
+
+# Leave empty until you create the Dify Service API key. Fill only in .dev.vars, never in git.
+DIFY_API_KEY=

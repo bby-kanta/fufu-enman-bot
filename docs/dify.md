@@ -76,6 +76,6 @@ Dify Cloud server 1.20時点では、difyctlの公開カタログにService API 
 3. キーをコピー
 4. Workers secret `DIFY_API_KEY`へ登録
 
-キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。
+キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。`wrangler.jsonc`では`DIFY_API_KEY`をrequired secretとして宣言しているため、登録後に`npm run bootstrap`で存在確認できます。
 
 将来difyctlがAPI key管理に対応したら、`scripts/bootstrap-dify.mjs`へ追加します。

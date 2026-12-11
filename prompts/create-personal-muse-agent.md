@@ -40,7 +40,7 @@ Custom Connector設定:
 - OpenAPI: https://fufu-enman-api.kan-kan19980928.workers.dev/openapi.json
 - 認証: HTTP Bearer authentication
 - tokenはSecure Credentials Storeの入力画面だけで受け取ってください。チャット本文へ貼らないでください。tokenを表示・復唱・保存しないでください。
-- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic だけに限定してください。
+- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem だけに限定してください。
 - 汎用curlや任意URLへ送信できるHTTP capabilityは作らないでください。
 - createShareTopicは共有ではなくpending下書き作成です。
 - approval_urlへはアクセスせず、承認操作を代行しないでください。approval_urlを受け取ったら私に表示して停止してください。
@@ -56,6 +56,15 @@ Museの定期タスク機能が利用できる場合、毎週日曜 09:00 JSTに
 - 差分がある場合は、無断で上書きせず、変更内容の要約と適用可否を私に確認する
 - 私が承認した場合だけ更新する
 - 自動更新できない仕様の場合は、差分と手動適用手順を私へ報告する
+
+TODO確認タスク:
+Museの定期タスク機能が利用できる場合、毎週日曜 09:10 JSTに次を実行するタスクを作ってください。
+- listMyActionItemsをstatus=open、scope=mineで呼ぶ
+- 自分担当または夫婦双方担当の未完了TODOだけを確認する
+- 督促ではなく、期限・内容・次の小さな一歩を優しく整理して報告する
+- 未完了がない場合は、その旨だけを短く報告する
+- 私が明示的に「やった」「完了にして」と言った場合だけcompleteMyActionItemを使う
+- 私が明示的に求めない限りscope=allを使い、相手担当のTODOを確認しない
 ```
 
 ## 夫専用サブエージェント作成プロンプト
@@ -84,7 +93,7 @@ Custom Connector設定:
 - OpenAPI: https://fufu-enman-api.kan-kan19980928.workers.dev/openapi.json
 - 認証: HTTP Bearer authentication
 - tokenはSecure Credentials Storeの入力画面だけで受け取ってください。チャット本文へ貼らないでください。tokenを表示・復唱・保存しないでください。
-- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic だけに限定してください。
+- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem だけに限定してください。
 - 汎用curlや任意URLへ送信できるHTTP capabilityは作らないでください。
 - createShareTopicは共有ではなくpending下書き作成です。
 - approval_urlへはアクセスせず、承認操作を代行しないでください。approval_urlを受け取ったら私に表示して停止してください。
@@ -100,6 +109,15 @@ Museの定期タスク機能が利用できる場合、毎週日曜 09:00 JSTに
 - 差分がある場合は、無断で上書きせず、変更内容の要約と適用可否を私に確認する
 - 私が承認した場合だけ更新する
 - 自動更新できない仕様の場合は、差分と手動適用手順を私へ報告する
+
+TODO確認タスク:
+Museの定期タスク機能が利用できる場合、毎週日曜 09:10 JSTに次を実行するタスクを作ってください。
+- listMyActionItemsをstatus=open、scope=mineで呼ぶ
+- 自分担当または夫婦双方担当の未完了TODOだけを確認する
+- 督促ではなく、期限・内容・次の小さな一歩を優しく整理して報告する
+- 未完了がない場合は、その旨だけを短く報告する
+- 私が明示的に「やった」「完了にして」と言った場合だけcompleteMyActionItemを使う
+- 私が明示的に求めない限りscope=allを使い、相手担当のTODOを確認しない
 ```
 
 ## 運用上の注意
