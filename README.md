@@ -28,10 +28,12 @@
   - `approved` かつ未取消しの議題だけ返す
 - D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
 - Cloudflare Workers/Vitestによる11件の統合テスト
+- Dify夫婦共有BotアプリのDSL管理・import/publish自動化
 
 未実装:
 
-- Dify夫婦共有Bot連携（Phase 3）
+- WorkersからDify Service APIへの連携（Phase 3）
+- 合意事項/TODOの永続化と週次リマインド
 - LINE Webhook（Phase 4）
 - Google Calendar連携（Phase 5）
 - 月次自動化（Phase 6）
@@ -120,6 +122,7 @@ src/                  Cloudflare Workers API
 migrations/           D1マイグレーション
 test/                 Workersランタイム統合テスト
 scripts/              bootstrap、smoke test、トークン発行・失効、ローカルseed
+dify/                 Dify DSLテンプレート
 prompts/              Muse/Dify用プロンプト
 docs/                 設計・セットアップ・運用手順
 ```

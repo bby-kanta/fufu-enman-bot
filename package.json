@@ -8,6 +8,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "bootstrap": "node scripts/bootstrap-cloudflare.mjs",
+    "build:dify": "node scripts/build-dify-dsl.mjs",
+    "bootstrap:dify": "node scripts/bootstrap-dify.mjs",
     "smoke:remote": "node scripts/smoke-remote.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

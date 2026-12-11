@@ -14,6 +14,7 @@
 | DBスキーマ | `migrations/` | SQLマイグレーション |
 | 必要なsecret名 | `wrangler.jsonc` | `secrets.required`。値は置かない |
 | デプロイ・初期化手順 | `scripts/bootstrap-cloudflare.mjs` | 冪等なbootstrap |
+| DifyアプリDSL | `dify/shared-couple-agent.template.yml` + `prompts/shared-couple-agent.md` | `npm run bootstrap:dify`でimport/publish。詳細は`docs/dify.md` |
 | 公開API確認 | `scripts/smoke-remote.mjs` | health/OpenAPI/llms.txt/任意token確認 |
 | connector token発行・失効 | `scripts/create-connector-token.mjs` / `scripts/revoke-connector-token.mjs` | 運用データなのでIaCには直接書かない |
 
