@@ -119,3 +119,9 @@ APIはstrict schemaでバリデーションし、`privacy_confirmation` など�
 Muse側の情報では、Custom Connector登録後にホストや認証方式を変えると再登録が必要になる可能性があります。そのため本番では最初から `api.example.com` のような固定ドメインを使うことを推奨します。
 
 ただし、初回PoCでは `*.workers.dev` を使って接続可否だけ確認し、本番移行時にConnectorを再登録する割り切りも可能です。
+
+## 10. workers.devのBot遮断
+
+2026-12-11のPoCで、`Python-urllib/3.9` のUser-AgentからのリクエストがCloudflare error 1010で遮断されることを確認しました。curl相当のUser-Agentでは正常に到達しました。
+
+Muse Custom ConnectorがどのUser-Agentでアクセスするかは公開仕様だけでは未確認です。Muse実機PoCで403/error 1010が出る場合は、Workersコードや認証ではなくCloudflare側のBot遮断を疑ってください。その場合の本番寄り対策は、独自ドメインをCloudflare zoneへ移し、Browser Integrity CheckやWAF/Bot設定を調整することです。workers.devでは細かい制御ができない可能性があるため、接続方式が安定したら独自ドメイン化を優先します。

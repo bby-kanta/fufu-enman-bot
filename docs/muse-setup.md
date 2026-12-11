@@ -3,7 +3,7 @@
 ## 前提
 
 - Workers APIがHTTPSで公開済み
-- 例: `https://api.example.com`
+- 例: `https://fufu-enman-api.kan-kan19980928.workers.dev`
 - 妻・夫それぞれのconnector tokenを発行済み
 - トークンをチャット本文へ貼らないこと
 
@@ -15,10 +15,10 @@
 Create a custom REST connector named "Fufu Enman Wife Connector".
 
 Read these agent-facing instructions:
-https://api.example.com/llms.txt
+https://fufu-enman-api.kan-kan19980928.workers.dev/llms.txt
 
 Use the OpenAPI document here:
-https://api.example.com/openapi.json
+https://fufu-enman-api.kan-kan19980928.workers.dev/openapi.json
 
 Authentication:
 - Use HTTP Bearer authentication.
@@ -95,7 +95,7 @@ Museのカスタム指示欄がない場合は、各Museとの最初の会話で
 ### 4.4 中央Bot側で見えることを確認
 
 ```bash
-curl https://api.example.com/v1/central/shared-topics \
+curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/central/shared-topics \
   -H "Authorization: Bearer <CENTRAL_API_KEY>"
 ```
 
@@ -119,7 +119,7 @@ curl https://api.example.com/v1/central/shared-topics \
 例:
 
 ```bash
-curl https://api.example.com/v1/share-topics \
+curl https://fufu-enman-api.kan-kan19980928.workers.dev/v1/share-topics \
   -X POST \
   -H "Authorization: Bearer <本人トークン>" \
   -H "Content-Type: application/json" \

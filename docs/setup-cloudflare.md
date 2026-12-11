@@ -126,3 +126,23 @@ cp .dev.vars.example .dev.vars
 npm run seed:local
 npm run dev
 ```
+
+## 10. 2026-12-11時点のPoC状態
+
+- Account ID: `9f5adc479f6c75fc2c55b374d7efd8ab`
+- workers.devサブドメイン: `kan-kan19980928.workers.dev`
+- Worker URL: `https://fufu-enman-api.kan-kan19980928.workers.dev`
+- D1: `fufu-enman-db` (`48c1d01c-102b-4552-9374-56a4c364df86`, APAC)
+- リモートマイグレーション適用済み
+- `CENTRAL_API_KEY` はWorkers secretへ登録済み（E2E確認時に乱数でローテーション済み。平文はチャットへ出力していません）
+- 妻・夫それぞれのconnector tokenをリモートD1へ登録済み
+
+確認済みのE2E:
+
+1. `POST /v1/share-topics` がpending下書きだけを作る
+2. pendingは `/v1/central/shared-topics` に出ない
+3. ブラウザ承認後にだけ中央Bot向け一覧へ出る
+4. 相手方トークンでは取消しできない（404）
+5. 本人が取消すと `withdrawn` になり中央Bot向け一覧から消える
+
+注意: `Python-urllib` 系User-AgentはCloudflare error 1010で遮断されることを確認しています。詳細は `docs/security.md` の「workers.devのBot遮断」を参照してください。

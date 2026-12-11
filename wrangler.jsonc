@@ -6,20 +6,17 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "vars": {
-    "PUBLIC_URL": "https://fufu-enman-api.example.com"
+    "PUBLIC_URL": "https://fufu-enman-api.kan-kan19980928.workers.dev"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "fufu-enman-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "48c1d01c-102b-4552-9374-56a4c364df86",
       "migrations_dir": "migrations"
     }
   ],
   "secrets": {
     "required": ["CENTRAL_API_KEY"]
-  },
-  "limits": {
-    "cpu_ms": 50
   }
 }
