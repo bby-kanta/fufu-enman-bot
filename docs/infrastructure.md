@@ -15,6 +15,7 @@
 | 必要なsecret名 | `wrangler.jsonc` | `secrets.required`。値は置かない |
 | デプロイ・初期化手順 | `scripts/bootstrap-cloudflare.mjs` | 冪等なbootstrap |
 | DifyアプリDSL | `dify/shared-couple-agent.template.yml` + `prompts/shared-couple-agent.md` | `npm run bootstrap:dify`でimport/publish。詳細は`docs/dify.md` |
+| LINE通知のtarget管理 | D1 `line_targets` + `scripts/line-admin.mjs` | Webhookで検出し、central管理者が明示的にactive化。詳細は`docs/line.md` |
 | 公開API確認 | `scripts/smoke-remote.mjs` | health/OpenAPI/llms.txt/任意token確認 |
 | connector token発行・失効 | `scripts/create-connector-token.mjs` / `scripts/revoke-connector-token.mjs` | 運用データなのでIaCには直接書かない |
 
@@ -109,7 +110,7 @@ Gitに入れてはいけないもの:
 
 なお、ユーザー向けの名称は「夫婦共有Bot」に統一します。一方、`CENTRAL_API_KEY`、`/v1/central/shared-topics`、監査ログの `central` は初期実装時点の内部識別子であり、デプロイ済みsecret・APIパス・DB制約との互換性のため残しています。内部識別子を将来変更する場合はエイリアスとDBマイグレーションを併用し、表記変更と混同しないようにしてください。
 
-将来 `DIFY_API_KEY` など自動生成できないsecretが必要になった場合は、同名の環境変数へ値を入れてbootstrapを実行すると、deploy時の一時secrets-file経由で登録できます。値は出力せず、一時ファイルもdeploy後に削除します。
+自動生成できないsecret（`DIFY_API_KEY` など）は、同名の環境変数へ値を入れてbootstrapを実行すると、deploy時の一時secrets-file経由で登録できます。値は出力せず、一時ファイルもdeploy後に削除します。`LINE_CHANNEL_SECRET` と `LINE_CHANNEL_ACCESS_TOKEN` は任意secretなので、LINE連携時に `npx wrangler secret put ...` で登録します。
 
 ## 6. connector tokenはIaCではなく運用データ
 

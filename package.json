@@ -19,7 +19,9 @@
     "db:migrate:remote": "wrangler d1 migrations apply fufu-enman-db --remote",
     "token:create": "node scripts/create-connector-token.mjs",
     "seed:local": "node scripts/seed-local.mjs",
-    "token:revoke": "node scripts/revoke-connector-token.mjs"
+    "token:revoke": "node scripts/revoke-connector-token.mjs",
+    "line:admin": "node scripts/line-admin.mjs",
+    "meeting:admin": "node scripts/meeting-admin.mjs"
   },
   "dependencies": {
     "hono": "4.13.23",

@@ -12,6 +12,15 @@ import {
   type ShareTopicRow
 } from "./db.js";
 import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject } from "./dify.js";
+import {
+  extractGroupTarget,
+  LineApiError,
+  publicLineTarget,
+  pushLineText,
+  truncateLineText,
+  verifyLineSignature,
+  type LineTargetRow
+} from "./line.js";
 import { llmsTxt, openapiDocument } from "./openapi.js";
 import { problem } from "./problem.js";
 import { clientIp, takeRateLimit } from "./ratelimit.js";
@@ -31,6 +40,8 @@ export interface Env {
   CENTRAL_API_KEY: string;
   DIFY_API_KEY?: string;
   DIFY_API_BASE_URL?: string;
+  LINE_CHANNEL_SECRET?: string;
+  LINE_CHANNEL_ACCESS_TOKEN?: string;
 }
 
 const APP_NAME = "fufu-enman-api";
@@ -227,6 +238,76 @@ function canAccessActionItem(row: ActionItemRow, role: "wife" | "husband"): bool
   return row.assignee_role === "both" || row.assignee_role === role;
 }
 
+interface LineNotificationResult {
+  sent: boolean;
+  reason?: string;
+}
+
+async function notifyActiveLineGroup(c: Context, input: { kind: string; text: string }): Promise<LineNotificationResult> {
+  if (!c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+    return { sent: false, reason: "line_not_configured" };
+  }
+  const target = await (c.env.DB as D1Database)
+    .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
+    .first<LineTargetRow>();
+  if (!target) {
+    return { sent: false, reason: "no_active_line_group" };
+  }
+
+  try {
+    await pushLineText({ accessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
+  } catch (error) {
+    const status = error instanceof LineApiError ? error.status : null;
+    await insertAudit(c.env.DB, {
+      actorType: "system",
+      actorId: "line-notifier",
+      action: "line_notification_failed",
+      targetId: target.id,
+      targetType: "line_target",
+      metadata: { kind: input.kind, line_api_status: status }
+    });
+    return { sent: false, reason: status ? `line_api_http_${status}` : "line_push_failed" };
+  }
+
+  await insertAudit(c.env.DB, {
+    actorType: "system",
+    actorId: "line-notifier",
+    action: "line_notification_sent",
+    targetId: target.id,
+    targetType: "line_target",
+    metadata: { kind: input.kind }
+  });
+  return { sent: true };
+}
+
+function lineChatNotificationText(input: { task: string; answer: string; month: string; topicCount: number }): string {
+  const label = input.task === "agenda" ? "アジェンダ" : input.task === "facilitate" ? "夫婦ミーティング" : "まとめ";
+  return truncateLineText(`【夫婦共有Bot】${label}
+
+${input.answer}
+
+---
+対象月: ${input.month}
+承認済み議題: ${input.topicCount}件`);
+}
+
+function ownerLabel(owner: ActionItemRow["assignee_role"]): string {
+  if (owner === "wife") return "妻";
+  if (owner === "husband") return "夫";
+  return "双方";
+}
+
+function lineSummaryNotificationText(input: { month: string; items: ActionItemRow[]; deferredCount: number }): string {
+  const lines = [`【夫婦ミーティングまとめ】`, `対象月: ${input.month}`, `TODO登録: ${input.items.length}件`, `保留: ${input.deferredCount}件`];
+  input.items.slice(0, 8).forEach((item, index) => {
+    const due = item.due_date ? ` / 期限:${item.due_date}` : "";
+    lines.push(`${index + 1}. [${ownerLabel(item.assignee_role)}] ${item.topic}
+${item.decision}${due}`);
+  });
+  if (input.items.length > 8) lines.push(`…ほか${input.items.length - 8}件`);
+  return truncateLineText(lines.join("\n"));
+}
+
 function validateIdempotencyKey(value: string | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
@@ -250,7 +331,7 @@ export function createApp() {
       "Content-Security-Policy",
       "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
-    if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/approve/")) {
+    if (c.req.path.startsWith("/v1/") || c.req.path.startsWith("/approve/") || c.req.path.startsWith("/line/")) {
       c.header("Cache-Control", "no-store");
     }
   });
@@ -269,6 +350,74 @@ export function createApp() {
       return problem(c, 429, "too many requests from this address; slow down");
     }
     return next();
+  });
+
+  app.post("/line/webhook", async (c) => {
+    const ip = clientIp(c.req.header("cf-connecting-ip"));
+    if (!takeRateLimit(`line-ip:${ip}`, 60, 60_000)) {
+      return problem(c, 429, "too many LINE webhook requests from this address; slow down");
+    }
+    if (!c.env.LINE_CHANNEL_SECRET) {
+      return problem(c, 503, "LINE channel secret is not configured on this Worker");
+    }
+
+    const body = await c.req.text();
+    if (body.length > 32 * 1024) return problem(c, 413, "LINE webhook body too large");
+    const validSignature = await verifyLineSignature(c.env.LINE_CHANNEL_SECRET, body, c.req.header("x-line-signature"));
+    if (!validSignature) return problem(c, 401, "invalid LINE webhook signature");
+
+    let payload: { events?: unknown };
+    try {
+      payload = JSON.parse(body) as { events?: unknown };
+    } catch {
+      return problem(c, 400, "LINE webhook body must be valid JSON");
+    }
+
+    const seenTargets = extractGroupTarget(payload.events);
+    const now = unixNow();
+    let registered = 0;
+    for (const seen of seenTargets) {
+      const existing = await c.env.DB
+        .prepare("SELECT * FROM line_targets WHERE target_id = ?")
+        .bind(seen.targetId)
+        .first<LineTargetRow>();
+      if (existing) {
+        const deactivate = seen.eventType === "leave" ? ", active = 0" : "";
+        await c.env.DB
+          .prepare(`UPDATE line_targets SET last_seen_at = ?, updated_at = ?${deactivate} WHERE id = ?`)
+          .bind(now, now, existing.id)
+          .run();
+        if (seen.eventType === "leave" && existing.active === 1) {
+          await insertAudit(c.env.DB, {
+            actorType: "system",
+            actorId: "line-webhook",
+            action: "line_group_target_deactivated_after_leave",
+            targetId: existing.id,
+            targetType: "line_target"
+          });
+        }
+      } else {
+        const internalId = randomId("linetarget");
+        await c.env.DB
+          .prepare(
+            `INSERT INTO line_targets (id, target_type, target_id, active, first_seen_at, last_seen_at, created_at, updated_at)
+             VALUES (?, ?, ?, 0, ?, ?, ?, ?)`
+          )
+          .bind(internalId, seen.targetType, seen.targetId, now, now, now, now)
+          .run();
+        await insertAudit(c.env.DB, {
+          actorType: "system",
+          actorId: "line-webhook",
+          action: "line_group_target_discovered",
+          targetId: internalId,
+          targetType: "line_target",
+          metadata: { event_type: seen.eventType }
+        });
+        registered += 1;
+      }
+    }
+
+    return c.json({ ok: true, group_targets_seen: seenTargets.length, new_group_targets: registered });
   });
 
   app.get("/health", (c) => c.json({ ok: true, service: APP_NAME }));
@@ -508,6 +657,83 @@ export function createApp() {
     });
   });
 
+  app.get("/v1/central/line/targets", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const result = await c.env.DB
+      .prepare("SELECT * FROM line_targets WHERE target_type = 'group' ORDER BY active DESC, last_seen_at DESC LIMIT 20")
+      .all<LineTargetRow>();
+    return c.json({
+      targets: (result.results ?? []).map(publicLineTarget),
+      note: "Targets are discovered only after the LINE bot is added to a group and LINE sends a webhook. No target is active until explicitly activated."
+    });
+  });
+
+  app.post("/v1/central/line/targets/:id/activate", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const id = c.req.param("id");
+    const existing = await c.env.DB
+      .prepare("SELECT * FROM line_targets WHERE id = ? AND target_type = 'group'")
+      .bind(id)
+      .first<LineTargetRow>();
+    if (!existing) return problem(c, 404, "LINE group target not found");
+
+    const now = unixNow();
+    await c.env.DB
+      .prepare("UPDATE line_targets SET active = CASE WHEN id = ? THEN 1 ELSE 0 END, updated_at = ? WHERE target_type = 'group'")
+      .bind(id, now)
+      .run();
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "central-bot",
+      action: "line_group_target_activated",
+      targetId: id,
+      targetType: "line_target"
+    });
+    const updated = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ?").bind(id).first<LineTargetRow>();
+    return c.json({ target: updated ? publicLineTarget(updated) : null });
+  });
+
+  app.post("/v1/central/line/targets/:id/deactivate", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const id = c.req.param("id");
+    const existing = await c.env.DB
+      .prepare("SELECT * FROM line_targets WHERE id = ? AND target_type = 'group'")
+      .bind(id)
+      .first<LineTargetRow>();
+    if (!existing) return problem(c, 404, "LINE group target not found");
+
+    const now = unixNow();
+    await c.env.DB.prepare("UPDATE line_targets SET active = 0, updated_at = ? WHERE id = ?").bind(now, id).run();
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "central-bot",
+      action: "line_group_target_deactivated",
+      targetId: id,
+      targetType: "line_target"
+    });
+    const updated = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ?").bind(id).first<LineTargetRow>();
+    return c.json({ target: updated ? publicLineTarget(updated) : null });
+  });
+
+  app.post("/v1/central/line/test", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const text = typeof raw?.text === "string" && raw.text.trim() ? raw.text.trim() : "LINE通知テストです。夫婦共有Botからの投稿設定ができました。";
+    if (text.length > 400) return problem(c, 400, "text must be 400 characters or fewer");
+
+    const result = await notifyActiveLineGroup(c, { kind: "test", text: `【夫婦共有Bot】\n\n${text}` });
+    if (!result.sent) return c.json({ sent: false, reason: result.reason }, 503);
+    return c.json({ sent: true });
+  });
+
   app.post("/v1/central/dify/chat", async (c) => {
     if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
       return problem(c, 401, "valid shared-couple-bot bearer token required");
@@ -547,6 +773,11 @@ export function createApp() {
       metadata: { task: parsed.data.task, month, topic_count: rows.length }
     });
 
+    const lineNotification = await notifyActiveLineGroup(c, {
+      kind: `dify_${parsed.data.task}`,
+      text: lineChatNotificationText({ task: parsed.data.task, answer: result.answer, month, topicCount: rows.length })
+    });
+
     return c.json({
       answer: result.answer,
       conversation_id: result.conversationId,
@@ -554,6 +785,7 @@ export function createApp() {
       task: parsed.data.task,
       month,
       topic_count: rows.length,
+      line_notification: lineNotification,
       privacy: {
         sent_only_approved_topics: true,
         includes_personal_bot_conversations: false
@@ -669,13 +901,19 @@ export function createApp() {
       items = stored.results ?? [];
     }
 
+    const lineNotification = await notifyActiveLineGroup(c, {
+      kind: "meeting_summary",
+      text: lineSummaryNotificationText({ month, items, deferredCount: parsedSummary.data.deferred.length })
+    });
+
     return c.json({
       month,
       conversation_id: result.conversationId,
       message_id: result.messageId,
       action_items: items.map(publicActionItem),
       deferred: parsedSummary.data.deferred,
-      imported_count: items.length
+      imported_count: items.length,
+      line_notification: lineNotification
     });
   });
 

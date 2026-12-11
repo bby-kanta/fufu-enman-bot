@@ -47,8 +47,9 @@
 4. Workers secretへ保存
    - `LINE_CHANNEL_SECRET`
    - `LINE_CHANNEL_ACCESS_TOKEN`
-5. Webhook URLはWorkersの `/webhooks/line`（未実装）
-6. 応答メッセージは無料カウント対象外だが、pushは月200通まで無料枠
+5. Webhook URLはWorkersの `/line/webhook`
+6. 現時点はpush通知のみ。日本のコミュニケーションプランでは月200通まで無料だが、グループ送信は送信対象人数でカウントされる
+7. 詳細な有効化手順は `docs/line.md` を参照
 
 注意: 個人Botの相談内容はLINEへ送らない。LINEは夫婦共有Bot専用。
 

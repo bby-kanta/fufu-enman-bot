@@ -5,7 +5,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "PUBLIC_URL": "https://test.example.com",
-    "CENTRAL_API_KEY": "test-central-key"
+    "CENTRAL_API_KEY": "test-central-key",
+    "LINE_CHANNEL_SECRET": "test-line-channel-secret"
   },
   "d1_databases": [
     {

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import { sha256Hex } from "../src/crypto.js";
+import { computeLineSignature } from "../src/line.js";
 
 const WIFE_TOKEN = "feb_test_wife_token";
 const HUSBAND_TOKEN = "feb_test_husband_token";
-const testEnv = env as unknown as { DB: D1Database; CENTRAL_API_KEY: string };
+const testEnv = env as unknown as { DB: D1Database; CENTRAL_API_KEY: string; LINE_CHANNEL_SECRET: string };
 const CENTRAL_TOKEN = testEnv.CENTRAL_API_KEY;
 
 const validTopic = {
@@ -98,6 +99,7 @@ describe("share topic API", () => {
   beforeEach(async () => {
     await testEnv.DB.batch([
       testEnv.DB.prepare("DELETE FROM audit_logs"),
+      testEnv.DB.prepare("DELETE FROM line_targets"),
       testEnv.DB.prepare("DELETE FROM action_items"),
       testEnv.DB.prepare("DELETE FROM share_topics"),
       testEnv.DB.prepare("DELETE FROM connector_tokens"),
@@ -302,6 +304,131 @@ describe("share topic API", () => {
 
     const openItems = await json(await SELF.fetch("https://test.example.com/v1/action-items", { headers: auth(WIFE_TOKEN) }));
     expect(openItems.action_items).toHaveLength(0);
+  });
+
+
+  it("discovers LINE group targets only with a valid signature and requires explicit activation", async () => {
+    const payload = {
+      destination: "Ubot",
+      events: [
+        {
+          type: "message",
+          source: { type: "group", groupId: "Ctestgroup1" },
+          message: { type: "text", text: "hello" }
+        }
+      ]
+    };
+    const body = JSON.stringify(payload);
+
+    const invalid = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": "invalid" },
+      body
+    });
+    expect(invalid.status).toBe(401);
+
+    const signature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, body);
+    const valid = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": signature },
+      body
+    });
+    expect(valid.status).toBe(200);
+    expect((await json(valid)).group_targets_seen).toBe(1);
+
+    const listed = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    expect(listed.targets).toHaveLength(1);
+    expect(listed.targets[0].target_id).toBe("Ctestgroup1");
+    expect(listed.targets[0].active).toBe(false);
+
+    const testPush = await SELF.fetch("https://test.example.com/v1/central/line/test", {
+      method: "POST",
+      headers: { ...auth(CENTRAL_TOKEN), "content-type": "application/json" },
+      body: JSON.stringify({ text: "test" })
+    });
+    expect(testPush.status).toBe(503);
+    expect((await json(testPush)).reason).toBe("line_not_configured");
+
+    const activate = await SELF.fetch(`https://test.example.com/v1/central/line/targets/${listed.targets[0].id}/activate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+    expect(activate.status).toBe(200);
+    expect((await json(activate)).target.active).toBe(true);
+
+    const deactivate = await SELF.fetch(`https://test.example.com/v1/central/line/targets/${listed.targets[0].id}/deactivate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+    expect(deactivate.status).toBe(200);
+    expect((await json(deactivate)).target.active).toBe(false);
+  });
+
+  it("keeps only one LINE group active when a different group is activated", async () => {
+    for (const groupId of ["Ctestgroup1", "Ctestgroup2"]) {
+      const body = JSON.stringify({
+        events: [{ type: "join", source: { type: "group", groupId } }]
+      });
+      const signature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, body);
+      const response = await SELF.fetch("https://test.example.com/line/webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-line-signature": signature },
+        body
+      });
+      expect(response.status).toBe(200);
+    }
+
+    const listed = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    expect(listed.targets).toHaveLength(2);
+    const firstId = listed.targets.find((target: any) => target.target_id === "Ctestgroup1").id;
+    const secondId = listed.targets.find((target: any) => target.target_id === "Ctestgroup2").id;
+
+    await SELF.fetch(`https://test.example.com/v1/central/line/targets/${firstId}/activate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+    await SELF.fetch(`https://test.example.com/v1/central/line/targets/${secondId}/activate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+
+    const after = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    const activeTargets = after.targets.filter((target: any) => target.active);
+    expect(activeTargets).toHaveLength(1);
+    expect(activeTargets[0].target_id).toBe("Ctestgroup2");
+  });
+
+
+  it("deactivates a LINE group target when the bot leaves the group", async () => {
+    const joinBody = JSON.stringify({
+      events: [{ type: "join", source: { type: "group", groupId: "Ctestgroup-leave" } }]
+    });
+    const joinSignature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, joinBody);
+    await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": joinSignature },
+      body: joinBody
+    });
+    const listed = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    const target = listed.targets[0];
+    await SELF.fetch(`https://test.example.com/v1/central/line/targets/${target.id}/activate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+
+    const leaveBody = JSON.stringify({
+      events: [{ type: "leave", source: { type: "group", groupId: "Ctestgroup-leave" } }]
+    });
+    const leaveSignature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, leaveBody);
+    const leaveResponse = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": leaveSignature },
+      body: leaveBody
+    });
+    expect(leaveResponse.status).toBe(200);
+
+    const after = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    expect(after.targets[0].active).toBe(false);
   });
 
   it("returns 503 for central Dify calls until DIFY_API_KEY is configured", async () => {

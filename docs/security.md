@@ -7,6 +7,7 @@
 - 妻の個人相談内容が夫に見える
 - 夫の個人相談内容が妻に見える
 - 個人Botとの会話が夫婦共有BotやLINEグループへ漏える
+- 誤ったLINEグループへ夫婦共有Botの出力を投稿する
 - Museが本人の明示承認なしに議題を共有する
 - プロンプトインジェクションやモデルの誤動作で共有が実行される
 - APIトークンがチャット・ログ・フロントエンドに露出する
@@ -28,8 +29,9 @@
 
 - `CENTRAL_API_KEY` としてWorkers secretに保存する
 - 個人Museには渡さない
-- できることは `approved` 議題の読み取りだけ（現時点）
-- 将来アジェンダ書き込みを追加する場合も専用scopeに限定する
+- `approved` 議題の読み取り、Dify呼び出し、ミーティング要約保存、LINE target管理/テスト投稿ができる強い運用者キー
+- 個人Museへは渡さず、運営者のローカル端末とWorkers secretだけで扱う
+- 将来的にscope分割できる場合は、議題読取・Dify呼び出し・LINE管理を分ける
 
 ## 3. 承認をサーバー側イベントにする
 
@@ -89,8 +91,10 @@ APIはstrict schemaでバリデーションし、`privacy_confirmation` など�
 - ブラウザ取消し
 - 本人による取消し/withdraw
 - 夫婦共有Botによるapproved議題の読取
+- Dify呼び出しとaction item import
+- LINEグループ検出、active化/無効化、通知成功/失敗
 
-監査ログには議題本文・トークン・承認URLを保存しません。
+監査ログには議題本文・トークン・承認URL・LINEへ送信した本文を保存しません。
 
 ## 7. セキュリティヘッダーとレート制限
 
@@ -103,7 +107,23 @@ APIはstrict schemaでバリデーションし、`privacy_confirmation` など�
 
 レート制限はWorkers isolate内のbest-effortです。本番ではCloudflare WAF/Rate Limiting Rulesで補強できます。
 
-## 8. 秘密情報の保管
+
+## 8. LINE通知の追加リスク
+
+LINE通知では、Dify夫婦共有Botの回答やミーティング要約がLINEグループへ投稿されます。この内容はLINEとグループ参加者から見えます。そのため次の制御を入れています。
+
+- Botが参加したグループを自動でactiveにしない
+- central管理者が `line_targets` を確認し、対象グループを明示的にactive化する
+- activeグループは1件だけに制限する
+- LINE webhookは `x-line-signature` をHMAC-SHA256で検証する
+- 署名検証前にボディサイズを制限する
+- LINEグループ内のメッセージ本文は保存しない
+- LINE送信はcentral API成功後の副次処理とし、失敗しても個人データやTODO保存を巻き戻さない
+- LINE channel secret/access tokenはMuseへ渡さない
+
+誤ってテスト用/家族用グループをactiveにした場合は、すぐ `npm run line:admin -- deactivate --id ...` で無効化し、必要ならLINE Developersでチャネルアクセストークンを再発行してください。
+
+## 9. 秘密情報の保管
 
 | 秘密情報 | 保存場所 | Museに渡すか |
 |---|---|---|
@@ -114,13 +134,13 @@ APIはstrict schemaでバリデーションし、`privacy_confirmation` など�
 | LINE channel secret/access token | Workers secret | 渡さない |
 | Google OAuth client secret | Workers secretまたはGCP側管理 | 渡さない |
 
-## 9. 独自ドメイン
+## 10. 独自ドメイン
 
 Muse側の情報では、Custom Connector登録後にホストや認証方式を変えると再登録が必要になる可能性があります。そのため本番では最初から `api.example.com` のような固定ドメインを使うことを推奨します。
 
 ただし、初回PoCでは `*.workers.dev` を使って接続可否だけ確認し、本番移行時にConnectorを再登録する割り切りも可能です。
 
-## 10. workers.devのBot遮断
+## 11. workers.devのBot遮断
 
 2026-12-11のPoCで、`Python-urllib/3.9` のUser-AgentからのリクエストがCloudflare error 1010で遮断されることを確認しました。curl相当のUser-Agentでは正常に到達しました。
 

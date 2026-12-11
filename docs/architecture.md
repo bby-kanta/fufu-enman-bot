@@ -27,8 +27,10 @@ pending -> approved
 
 夫側も同じ構成
 
-Phase 4以降:
-Workers -> LINE Messaging API -> 夫婦グループ
+LINE連携:
+Workers -> LINE Messaging API -> 夫婦グループ（現時点は一方通行通知）
+
+Phase 5以降:
 Workers -> Google Calendar API -> 共有カレンダー
 ```
 
@@ -104,7 +106,7 @@ Museが下書き作成
 
 ### Dify
 
-ステートレスな夫婦共有Botとして扱います。Dify自体を永続DBにせず、Workersから渡された承認済み議題を使って以下を生成します。
+夫婦共有Botの会話ファシリテーション担当です。memoryは同じconversation内だけに限定し、月次ミーティングごとに新しいconversationを使います。TODO台帳などの永続DBにはせず、Workersから渡された承認済み議題と現在の会話を使って以下を生成します。
 
 - 類似議題の統合
 - 優先順位付け
@@ -114,7 +116,7 @@ Museが下書き作成
 
 ### LINE
 
-LINEは夫婦共有Botとの対話・通知専用です。個人Botの相談内容は送りません。Webhook署名はWorkersで検証します。
+LINEは夫婦共有Botとの対話・通知専用です。現時点では夫婦グループへの一方通行通知だけを実装しています。個人Botの相談内容は送りません。Webhook署名はWorkersで検証し、グループは自動有効化せずcentral管理者が明示的にactive化します。詳細は `docs/line.md` を参照してください。
 
 ### Google Calendar
 

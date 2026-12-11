@@ -4,3 +4,7 @@ CENTRAL_API_KEY=dev-central-key-change-me
 
 # Leave empty until you create the Dify Service API key. Fill only in .dev.vars, never in git.
 DIFY_API_KEY=
+
+# Leave empty until you create the LINE Messaging API channel. Fill only in .dev.vars, never in git.
+LINE_CHANNEL_SECRET=
+LINE_CHANNEL_ACCESS_TOKEN=

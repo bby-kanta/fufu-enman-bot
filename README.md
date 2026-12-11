@@ -4,7 +4,7 @@
 
 まず全体像を理解したい場合は、GitHub Pagesの **[アーキテクチャやさしい解説](https://bby-kanta.github.io/fufu-enman-bot/)** を参照してください。
 
-現在このリポジトリには、Phase 1〜2の中核になる **Muse Custom Connector用API + 承認済み議題の共有領域** を実装しています。
+現在このリポジトリには、**Muse Custom Connector用API + 承認済み議題の共有領域 + Dify夫婦共有Bot連携 + TODO永続化 + LINE通知基盤** を実装しています。
 
 ## 現在の実装状態
 
@@ -27,17 +27,16 @@
   - 夫婦共有Bot用トークンでのみアクセス可能
   - `approved` かつ未取消しの議題だけ返す
 - D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
-- Cloudflare Workers/Vitestによる11件の統合テスト
+- Cloudflare Workers/Vitestによる17件の統合テスト
 - Dify夫婦共有BotアプリのDSL管理・import/publish自動化
 - Workers経由でDifyへ承認済み議題だけを渡す中央API
 - 合意事項/TODOのD1永続化、個人Muse向けTODO確認・完了API
 - 個人Muse向け週次TODOリマインドの正本プロンプト
+- LINE夫婦グループへの一方通行通知基盤（webhook署名検証、グループ検出、明示的active化、テスト投稿）
 
 未実装:
 
-- Dify Service API keyの発行とWorkers secret登録（Difyコンソールで1回だけ必要）
-- Dify実機連携smoke test
-- LINE Webhook（Phase 4）
+- LINE上でのコマンド入力・双方向会話
 - Google Calendar連携（Phase 5）
 - 月次自動化（Phase 6）
 
@@ -124,7 +123,7 @@ npm audit
 src/                  Cloudflare Workers API
 migrations/           D1マイグレーション
 test/                 Workersランタイム統合テスト
-scripts/              bootstrap、smoke test、トークン発行・失効、ローカルseed
+scripts/              bootstrap、smoke test、トークン発行・失効、LINE/ミーティング管理、ローカルseed
 dify/                 Dify DSLテンプレート
 prompts/              Muse/Dify用プロンプト
 docs/                 設計・セットアップ・運用手順
@@ -132,10 +131,9 @@ docs/                 設計・セットアップ・運用手順
 
 ## 次にやること
 
-1. Dify Service API keyを発行し、Workers secret `DIFY_API_KEY`へ登録する
-2. `npm run bootstrap`でマイグレーションとデプロイを行い、Dify実機連携をsmoke testする
-3. 妻Muse専用サブエージェントを作成し、connector登録と実機PoCを行う
-4. 夫Museのconnectorを新しいOpenAPIへ更新し、週次TODO確認を有効化する
-5. LINE連携を行う
+1. 妻Muse専用サブエージェントを作成し、connector登録と実機PoCを行う
+2. 夫Museのconnectorを新しいOpenAPIへ更新し、週次TODO確認を有効化する
+3. LINE Messaging APIチャネルを作成し、夫婦グループ通知を有効化する
+4. 必要ならLINEコマンドによるアジェンダ生成など、双方向連携へ拡張する
 
-詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md`、`docs/dify.md`、`docs/action-items.md` を参照してください。
+詳細は `docs/infrastructure.md`、`docs/setup-cloudflare.md`、`docs/muse-setup.md`、`docs/dify.md`、`docs/action-items.md`、`docs/line.md` を参照してください。
