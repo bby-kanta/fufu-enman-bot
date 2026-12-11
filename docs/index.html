@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夫婦円満Bot アーキテクチャやさしい解説</title>
+<style>
+  :root {
+    --ground: #FAF9F6;
+    --surface: #FFFFFF;
+    --ink: #23252E;
+    --ink-2: #5A5D6B;
+    --line: #E3E2DC;
+    --accent: #4A4AB8;
+    --accent-soft: #EDEDF9;
+    --critical: #B23A22;
+    --critical-soft: #F9ECE8;
+    --high: #9A6A12;
+    --high-soft: #F7F0E0;
+    --ok: #2E7D53;
+    --ok-soft: #E7F3EC;
+    --ops: #4A6B8A;
+    --ops-soft: #E9F0F6;
+    --code-bg: #F1F0EB;
+    --shadow: 0 1px 3px rgba(35, 37, 46, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #16171D;
+      --surface: #1E2027;
+      --ink: #E6E6EA;
+      --ink-2: #9EA1AF;
+      --line: #33353F;
+      --accent: #9C9CE8;
+      --accent-soft: #2A2A45;
+      --critical: #E58570;
+      --critical-soft: #3C241E;
+      --high: #D9A94E;
+      --high-soft: #37301D;
+      --ok: #7BC49A;
+      --ok-soft: #1E3328;
+      --ops: #8FB3D4;
+      --ops-soft: #22303D;
+      --code-bg: #272932;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #16171D;
+    --surface: #1E2027;
+    --ink: #E6E6EA;
+    --ink-2: #9EA1AF;
+    --line: #33353F;
+    --accent: #9C9CE8;
+    --accent-soft: #2A2A45;
+    --critical: #E58570;
+    --critical-soft: #3C241E;
+    --high: #D9A94E;
+    --high-soft: #37301D;
+    --ok: #7BC49A;
+    --ok-soft: #1E3328;
+    --ops: #8FB3D4;
+    --ops-soft: #22303D;
+    --code-bg: #272932;
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  :root[data-theme="light"] {
+    --ground: #FAF9F6;
+    --surface: #FFFFFF;
+    --ink: #23252E;
+    --ink-2: #5A5D6B;
+    --line: #E3E2DC;
+    --accent: #4A4AB8;
+    --accent-soft: #EDEDF9;
+    --critical: #B23A22;
+    --critical-soft: #F9ECE8;
+    --high: #9A6A12;
+    --high-soft: #F7F0E0;
+    --ok: #2E7D53;
+    --ok-soft: #E7F3EC;
+    --ops: #4A6B8A;
+    --ops-soft: #E9F0F6;
+    --code-bg: #F1F0EB;
+    --shadow: 0 1px 3px rgba(35, 37, 46, 0.06);
+  }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", -apple-system, sans-serif;
+    line-height: 1.85;
+    font-size: 15.5px;
+    margin: 0;
+  }
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.86em;
+    background: var(--code-bg);
+    padding: 0.1em 0.4em;
+    border-radius: 4px;
+    word-break: break-all;
+  }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  [id] { scroll-margin-top: 1.6rem; }
+  .layout {
+    max-width: 78rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 52rem);
+    gap: 3.5rem;
+    justify-content: center;
+  }
+  .layout.no-toc { grid-template-columns: minmax(0, 52rem); }
+  main {
+    min-width: 0;
+    padding: 3rem 0 5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3.5rem;
+  }
+  .toc {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 3.2rem 0 2rem;
+    font-size: 0.8rem;
+    line-height: 1.6;
+  }
+  .toc-title {
+    margin: 0 0 0.8rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    color: var(--ink-2);
+    font-weight: 700;
+  }
+  .toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .toc ol ol { margin: 0.15rem 0 0.3rem; padding-left: 0.9rem; }
+  .toc a {
+    display: block;
+    color: var(--ink-2);
+    text-decoration: none;
+    padding: 0.22rem 0.7rem;
+    border-left: 2px solid var(--line);
+    border-radius: 0 4px 4px 0;
+  }
+  .toc a:hover { color: var(--ink); background: var(--accent-soft); opacity: 1; }
+  .toc a.active {
+    color: var(--accent);
+    font-weight: 700;
+    border-left-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  @media (max-width: 62rem) {
+    .layout { display: block; }
+    .toc {
+      position: static;
+      max-height: none;
+      padding: 2.5rem 0 1.5rem;
+      border-bottom: 1px solid var(--line);
+    }
+    main { padding-top: 2rem; }
+  }
+
+  .doc-header { display: flex; flex-direction: column; gap: 1.1rem; }
+  .eyebrow {
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    color: var(--ink-2);
+    text-transform: uppercase;
+  }
+  .eyebrow strong { color: var(--accent); font-weight: 600; }
+  h1 {
+    font-size: 1.85rem;
+    line-height: 1.4;
+    margin: 0;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+  .lead { margin: 0; color: var(--ink-2); }
+  .lead b { color: var(--ink); }
+
+  .verdict {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 1.4rem 1.6rem;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+  .verdict-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .verdict p { margin: 0; }
+  .verdict .answer { font-size: 1.12rem; font-weight: 700; line-height: 1.7; }
+
+  .verdict-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1rem;
+    margin-top: 0.4rem;
+  }
+  .verdict-card {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 1rem 1.2rem;
+    background: var(--ground);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .verdict-card h3 { margin: 0; font-size: 1rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .verdict-card p { margin: 0; font-size: 0.88rem; color: var(--ink-2); }
+
+  .pill {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0.15em 0.7em;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill.ok       { color: var(--ok);       background: var(--ok-soft); }
+  .pill.critical { color: var(--critical); background: var(--critical-soft); }
+  .pill.high     { color: var(--high);     background: var(--high-soft); }
+  .pill.required { color: var(--accent);   background: var(--accent-soft); }
+  .pill.ops      { color: var(--ops);      background: var(--ops-soft); }
+
+  section { display: flex; flex-direction: column; gap: 1.1rem; }
+  h2 {
+    font-size: 1.3rem;
+    margin: 0;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--line);
+    text-wrap: balance;
+  }
+  h2 .sec-no {
+    color: var(--accent);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.85em;
+    margin-right: 0.6em;
+  }
+  section > p { margin: 0; }
+  .note { font-size: 0.86rem; color: var(--ink-2); margin: 0; }
+
+  .flow-wrap { overflow-x: auto; }
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 34rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 1.5rem 1.6rem;
+    box-shadow: var(--shadow);
+  }
+  .flow-step {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr;
+    gap: 1rem;
+    align-items: baseline;
+  }
+  .flow-step .who {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ops);
+    text-align: right;
+  }
+  .flow-step .what { font-size: 0.9rem; }
+  .flow-step .what code { font-size: 0.82em; word-break: normal; overflow-wrap: anywhere; }
+  .flow-arrow {
+    grid-column: 2;
+    color: var(--ink-2);
+    font-size: 0.8rem;
+    padding: 0.15rem 0 0.15rem 1rem;
+    display: grid;
+    grid-template-columns: 9.5rem 1fr;
+    gap: 1rem;
+  }
+  .flow-arrow span { grid-column: 2; }
+  .flow-hazard {
+    color: var(--critical);
+    font-weight: 700;
+    font-size: 0.82rem;
+  }
+
+  .finding {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    padding: 1.2rem 1.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .finding.critical { border-left: 4px solid var(--critical); }
+  .finding.high     { border-left: 4px solid var(--high); }
+  .finding.required { border-left: 4px solid var(--accent); }
+  .finding.ops      { border-left: 4px solid var(--ops); }
+  .finding.ok       { border-left: 4px solid var(--ok); }
+  .finding h3 {
+    margin: 0;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    line-height: 1.6;
+  }
+  .finding .f-no {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--ink-2);
+    font-size: 0.85em;
+  }
+  .finding p { margin: 0; font-size: 0.92rem; }
+  .finding .fix {
+    font-size: 0.9rem;
+    background: var(--accent-soft);
+    border-radius: 6px;
+    padding: 0.6rem 0.9rem;
+  }
+  .finding .fix b { color: var(--accent); }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 0.6rem 1rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  th {
+    font-size: 0.72rem;
+    letter-spacing: 0.1em;
+    color: var(--ink-2);
+    font-weight: 600;
+    white-space: nowrap;
+    background: var(--ground);
+  }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.nowrap-first td:first-child { white-space: nowrap; }
+  table code { word-break: normal; overflow-wrap: anywhere; }
+
+  ul, ol.numbered { margin: 0; padding-left: 1.4rem; display: flex; flex-direction: column; gap: 0.45rem; }
+  li { margin: 0; }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding-top: 1.2rem;
+    font-size: 0.82rem;
+    color: var(--ink-2);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    a { transition: opacity 120ms ease; }
+    a:hover { opacity: 0.75; }
+  }
+
+  /* この文書専用の小さな図解。色はすべてテーマ変数から参照する。 */
+  .arch-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .arch-canvas {
+    min-width: 45rem;
+    padding: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .arch-line {
+    display: grid;
+    grid-template-columns: 9rem 6.5rem 10rem 6.5rem 11rem;
+    gap: 0.55rem;
+    align-items: stretch;
+  }
+  .arch-node {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--ground);
+    padding: 0.65rem 0.75rem;
+    min-height: 4rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.2rem;
+  }
+  .arch-node strong { font-size: 0.92rem; line-height: 1.45; }
+  .arch-node span { font-size: 0.76rem; color: var(--ink-2); line-height: 1.45; }
+  .arch-node.gate { border-color: var(--accent); background: var(--accent-soft); }
+  .arch-node.human { border-color: var(--ok); background: var(--ok-soft); }
+  .arch-node.central { border-color: var(--ops); background: var(--ops-soft); }
+  .arch-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--ink-2);
+    font-size: 0.72rem;
+    line-height: 1.45;
+    padding: 0 0.1rem;
+  }
+  .arch-caption {
+    margin: 0.2rem 0 0;
+    font-size: 0.78rem;
+    color: var(--ink-2);
+  }
+  .status-map {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.55rem;
+  }
+  .status-box {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 0.65rem 0.85rem;
+    min-width: 7.4rem;
+    box-shadow: var(--shadow);
+  }
+  .status-box strong { display: block; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88rem; }
+  .status-box span { display: block; color: var(--ink-2); font-size: 0.76rem; line-height: 1.45; }
+  .status-box.approved { border-color: var(--ok); background: var(--ok-soft); }
+  .status-box.closed { border-color: var(--line); background: var(--ground); }
+  .status-arrow { align-self: center; color: var(--ink-2); font-size: 0.8rem; white-space: nowrap; }
+  .mini-label {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ops);
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="目次">
+  <p class="toc-title">目次</p>
+  <ol>
+    <li><a href="#verdict">結論</a></li>
+    <li><a href="#sec-1">1. 何のためのシステム？</a></li>
+    <li><a href="#sec-2">2. 全体像を30秒で掴む</a></li>
+    <li><a href="#sec-3">3. 登場人物と責務</a></li>
+    <li><a href="#sec-4">4. 共有されるまでの流れ</a></li>
+    <li><a href="#sec-5">5. ステータス遷移</a></li>
+    <li><a href="#sec-6">6. プライバシー保護の仕組み</a></li>
+    <li><a href="#sec-7">7. APIとデータベース</a></li>
+    <li><a href="#sec-8">8. Cloudflareと運用</a></li>
+    <li><a href="#sec-9">9. 実装状況と今後</a></li>
+    <li><a href="#sec-10">10. よくある勘違い</a></li>
+    <li><a href="#sec-11">11. ソースコードの読み方</a></li>
+  </ol>
+</nav>
+<main>
+  <header class="doc-header">
+    <p class="eyebrow"><strong>アーキテクチャ解説</strong> · fufu-enman-bot · 2026-12-11</p>
+    <h1>夫婦円満Botの仕組みを、素人でも迷わない順番で理解する</h1>
+    <p class="lead">このシステムは、AI同士を直接つなぐ構成ではありません。<b>Cloudflare Workersを「門番」、D1を「台帳」、本人のブラウザ承認を「最終判子」</b>にして、個人の相談内容と夫婦の共有議題を分けています。</p>
+  </header>
+
+  <div class="verdict" id="verdict">
+    <span class="verdict-label">結論</span>
+    <p class="answer">最重要なのは「3つの境界」です。個人Museとの会話は外に出ない。Museが送れるのはpending下書きだけで共有ではない。夫婦共有Botが読めるのは、本人がブラウザで承認したapproved議題だけです。</p>
+    <div class="verdict-grid">
+      <div class="verdict-card">
+        <h3>個人の境界 <span class="pill ok">実装済み</span></h3>
+        <p>妻・夫それぞれのMuseは、本人専用トークンで自分の議題だけを扱います。相手の議題は読めません。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>共有の境界 <span class="pill required">人間が承認</span></h3>
+        <p><code>POST /v1/share-topics</code> は下書き作成です。ブラウザの確認ページで本人が押すまで共有されません。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>夫婦共有の境界 <span class="pill ok">approvedのみ</span></h3>
+        <p>夫婦共有Bot用APIは専用トークンを使い、SQLレベルで <code>status = 'approved'</code> の議題だけを返します。</p>
+      </div>
+    </div>
+  </div>
+
+  <section id="sec-1">
+    <h2><span class="sec-no">1</span>何のためのシステム？</h2>
+    <p>目的は、夫婦の月次ミーティングをAIで助けることです。ただし、相談内容には親しい相手にだからこそ見せたくない情報が含まれます。そこで「個別の相談AI」と「夫婦共通の調整役AI」を分け、その間に人間の承認を挟んでいます。</p>
+    <p>設計の考え方は、郵便物に例えると分かりやすいです。</p>
+    <ul>
+      <li><b>個人Muse:</b> 相談に乗ってくれる私設の秘書。会話は原則その場に留めます。</li>
+      <li><b>Cloudflare Workers:</b> 郵便局の窓口。送り主を確認し、封筒の中身の形式を点検します。</li>
+      <li><b>Cloudflare D1:</b> 郵便局の台帳と保管庫。下書き・承認済み・取消しの状態を記録します。</li>
+      <li><b>ブラウザ承認ページ:</b> 本人が署名する確認書。AIが勝手に押せない最終ゲートです。</li>
+      <li><b>夫婦共有Bot（将来のDify）:</b> 承認済みの手紙だけを読む調停役。私設秘書との会話は読めません。</li>
+    </ul>
+    <p>つまり、このアーキテクチャは「便利さ」を足す前に、先に「勝手に共有されない構造」を作っています。</p>
+  </section>
+
+  <section id="sec-2">
+    <h2><span class="sec-no">2</span>全体像を30秒で掴む</h2>
+    <p>同じWorkersとD1を、役割ごとに分けて描いています。実際には1つのWorkerアプリと1つのD1データベースです。</p>
+    <div class="arch-wrap">
+      <div class="arch-canvas">
+        <div class="arch-line">
+          <div class="arch-node"><strong>妻 / 夫</strong><span>それぞれの人間</span></div>
+          <div class="arch-arrow">個人相談<br>外へ送らない</div>
+          <div class="arch-node"><strong>個人Muse</strong><span>妻用・夫用で分離</span></div>
+          <div class="arch-arrow">5項目だけ<br>pending下書き</div>
+          <div class="arch-node gate"><strong>Workers + D1</strong><span>認証・検証・保存</span></div>
+        </div>
+        <div class="arch-line">
+          <div class="arch-node human"><strong>本人ブラウザ</strong><span>人間の最終確認</span></div>
+          <div class="arch-arrow">承認 / 取消</div>
+          <div class="arch-node gate"><strong>Workers /approve</strong><span>状態遷移だけ担当</span></div>
+          <div class="arch-arrow">pending → approved<br>または cancelled</div>
+          <div class="arch-node"><strong>D1 share_topics</strong><span>台帳の状態が変わる</span></div>
+        </div>
+        <div class="arch-line">
+          <div class="arch-node central"><strong>Dify夫婦共有Bot</strong><span>将来の利用者</span></div>
+          <div class="arch-arrow">夫婦共有Bot専用トークン<br>GETだけ</div>
+          <div class="arch-node gate"><strong>Workers /v1/central</strong><span>読み取り口を分離</span></div>
+          <div class="arch-arrow">SQLで<br>approvedだけ選択</div>
+          <div class="arch-node"><strong>D1 approved rows</strong><span>承認済み議題のみ</span></div>
+        </div>
+        <p class="arch-caption">ポイント: Museは夫婦共有Botと直接通信しません。DifyやLINEの秘密情報もMuseに渡しません。</p>
+      </div>
+    </div>
+    <p>「個人Muse → Workers → D1」は実装済みです。「Dify夫婦共有Bot → Workers」はAPI側の受け口が実装済みですが、Dify本体との連携はまだ作られていません。</p>
+    <p class="note">内部識別子は互換性のため <code>central</code> のまま残っています。例えばAPIパスは <code>/v1/central/shared-topics</code>、secret名は <code>CENTRAL_API_KEY</code> です。一方、人間向けの説明では「夫婦共有Bot」と呼びます。</p>
+  </section>
+
+  <section id="sec-3">
+    <h2><span class="sec-no">3</span>登場人物と責務</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>登場人物</th><th>何をするものか</th><th>できること</th><th>できないこと</th><th>状態</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>妻 / 夫</td>
+            <td>情報の持ち主であり、最終承認者</td>
+            <td>相談する、下書き送信を許可する、ブラウザで承認・取消しする</td>
+            <td>技術的な認証を省略することはできない</td>
+            <td><span class="pill required">必須</span></td>
+          </tr>
+          <tr>
+            <td>妻専用Muse / 夫専用Muse</td>
+            <td>個人の相談相手。感情や要望を整理する</td>
+            <td>本人の承認後にpending下書きを作成、自分の議題一覧・取消し</td>
+            <td>相手の議題を読む、夫婦共有議題一覧を読む、承認操作をする</td>
+            <td><span class="pill ops">外部サービス</span></td>
+          </tr>
+          <tr>
+            <td>Custom Connector</td>
+            <td>MuseからWorkers APIへの限定された通路</td>
+            <td><code>whoami</code>、下書き作成、自分の一覧、自分の取消し</td>
+            <td>任意HTTPを叩く用途には使わない。承認URLの自動送信も禁止</td>
+            <td><span class="pill ops">設定対象</span></td>
+          </tr>
+          <tr>
+            <td>Cloudflare Workers</td>
+            <td>APIサーバー兼門番</td>
+            <td>認証、認可、入力検証、状態遷移、承認ページ表示、監査ログ</td>
+            <td>個人Museの会話を勝手に受け取る仕組みはない</td>
+            <td><span class="pill ok">実装済み</span></td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1</td>
+            <td>SQLite系の永続データベース</td>
+            <td>ユーザー、トークンハッシュ、議題、監査ログを保存</td>
+            <td>トークン平文や承認URL平文は保存しない</td>
+            <td><span class="pill ok">実装済み</span></td>
+          </tr>
+          <tr>
+            <td>Dify夫婦共有Bot</td>
+            <td>将来の夫婦共通ファシリテーター</td>
+            <td>承認済み議題からアジェンダや質問を作る予定</td>
+            <td>pending議題、個人Bot会話、承認URLは読めない</td>
+            <td><span class="pill ops">未実装</span></td>
+          </tr>
+          <tr>
+            <td>LINE / Google Calendar</td>
+            <td>将来の通知・対話・日程管理</td>
+            <td>夫婦共有Bot経由の通知、ミーティング予定管理</td>
+            <td>個人相談内容を受け取らない</td>
+            <td><span class="pill ops">未実装</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">補足: 「Muse」はAI側の相談体験、「Custom Connector」はそのAIがAPIを呼ぶための仕組み、「Workers」は実際に処理するサーバー側コードです。ここが混ざると全体像が分かりにくくなります。</p>
+  </section>
+
+  <section id="sec-4">
+    <h2><span class="sec-no">4</span>議題が共有されるまでの流れ</h2>
+    <p>一番重要なのは、<code>POST /v1/share-topics</code> が「共有」ではなく「下書き作成」であることです。次の順番で見ると、誰がどこで判断しているか分かります。</p>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="flow-step">
+          <span class="who">妻または夫</span>
+          <span class="what">個人Museに相談する。この会話自体はWorkersやD1へ送られません。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 「夫婦で話し合いたい」と本人が希望する</span></div>
+        <div class="flow-step">
+          <span class="who">個人Muse</span>
+          <span class="what">内容を5項目（<code>title</code> / <code>situation</code> / <code>feelings_or_impact</code> / <code>request</code> / <code>desired_outcome</code>）に整理し、全文を本人に見せます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 本人が「Workersへpending送信してよい」と明確に承認</span></div>
+        <div class="flow-step">
+          <span class="who">Custom Connector</span>
+          <span class="what"><code>POST /v1/share-topics</code> を呼びます。本人専用Bearerトークンと、重複防止用の <code>Idempotency-Key</code> を付けます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ HTTPSリクエスト</span></div>
+        <div class="flow-step">
+          <span class="who">Workers</span>
+          <span class="what">トークンをハッシュ化して照合し、zodのstrict schemaで入力検証し、レート制限・本文ハッシュ・承認トークン生成を行います。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ D1 batchで作成行と監査ログを保存</span></div>
+        <div class="flow-step">
+          <span class="who">D1</span>
+          <span class="what"><code>share_topics</code> に <code>status='pending'</code> で保存し、<code>audit_logs</code> に下書き作成を記録します。この時点では夫婦共有Botから見えません。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ API応答</span></div>
+        <div class="flow-step">
+          <span class="who">Muse</span>
+          <span class="what"><code>shared: false</code> と <code>approval_url</code> を受け取り、「まだ共有されていません」と本人に伝えて停止します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 本人だけがURLをブラウザで開く</span></div>
+        <div class="flow-step">
+          <span class="who">本人ブラウザ</span>
+          <span class="what">議題本文を読み、同意チェックボックスを入れて「確認して共有する」を押します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ HTMLフォームPOST。Muse向けOpenAPIには載せない</span></div>
+        <div class="flow-step">
+          <span class="who">Workers /approve</span>
+          <span class="what"><code>content_hash</code> の一致、pending状態、24時間以内の承認期限、チェックボックスを確認します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 条件を全部満たした時だけ</span></div>
+        <div class="flow-step">
+          <span class="who">D1</span>
+          <span class="what"><code>pending → approved</code> に更新します。ここで初めて夫婦共有Botの読み取り対象になります。</span>
+        </div>
+      </div>
+    </div>
+
+    <p><code>approval_url</code> は秘密情報として扱います。他人へ転送したり、公開場所へ貼ったりしないでください。安全側の設計として初回作成応答にだけ返され、冪等リプレイでは再表示されません。URLを失った場合は、下書きを取り消して新しい下書きを作り直します。</p>
+    <p>夫婦共有Bot側の読み取りは逆方向ではなく、夫婦共有BotがWorkersへ問い合わせる形です。</p>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="flow-step">
+          <span class="who">将来のDify</span>
+          <span class="what"><code>GET /v1/central/shared-topics</code> を夫婦共有Bot専用Bearerトークンで呼びます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Workersが夫婦共有Botトークンを照合</span></div>
+        <div class="flow-step">
+          <span class="who">Workers</span>
+          <span class="what">D1へ <code>SELECT ... WHERE status = 'approved'</code> を実行します。pendingやwithdrawnはSQL条件から外れます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 必要最小限の形に変換</span></div>
+        <div class="flow-step">
+          <span class="who">夫婦共有Bot</span>
+          <span class="what">提案者role（wife/husband）、対象月、5項目、承認日時だけを受け取ります。個人Botの会話履歴は含まれません。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sec-5">
+    <h2><span class="sec-no">5</span>ステータス遷移</h2>
+    <p>議題は「文章」ではなく「状態を持つ台帳の行」として管理されています。状態が分かれば、誰から見えるかも分かります。</p>
+    <div class="status-map" aria-label="議題ステータスの簡易図">
+      <div class="status-box"><strong>pending</strong><span>Museが作った下書き。夫婦共有Botには見えない</span></div>
+      <span class="status-arrow">本人承認 →</span>
+      <div class="status-box approved"><strong>approved</strong><span>夫婦共有Botが読める唯一の状態</span></div>
+      <span class="status-arrow">本人取消し →</span>
+      <div class="status-box closed"><strong>withdrawn</strong><span>共有済みだったが取り下げ済み</span></div>
+    </div>
+    <div class="status-map" aria-label="pendingからの終了分岐">
+      <div class="status-box"><strong>pending</strong><span>承認待ち</span></div>
+      <span class="status-arrow">共有しない →</span>
+      <div class="status-box closed"><strong>cancelled</strong><span>一度も夫婦共有Botに見えない取消し</span></div>
+      <span class="status-arrow">24時間経過 →</span>
+      <div class="status-box closed"><strong>expired</strong><span>表示上の期限切れ。DBのstatusは書き換えない</span></div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>status</th><th>意味</th><th>夫婦共有Botから見えるか</th><th>どうやって遷移するか</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>pending</code></td><td>Museが作成した承認前の下書き</td><td>見えない</td><td><code>POST /v1/share-topics</code> で作成</td></tr>
+          <tr><td><code>approved</code></td><td>本人がブラウザで承認した共有議題</td><td>見える</td><td><code>POST /approve/{token}</code> で承認</td></tr>
+          <tr><td><code>cancelled</code></td><td>pendingのまま取り消されたもの</td><td>見えない</td><td>承認ページまたは本人APIで取消し</td></tr>
+          <tr><td><code>withdrawn</code></td><td>一度approvedになった後に取り下げたもの</td><td>見えない</td><td><code>POST /v1/share-topics/{id}/revoke</code></td></tr>
+          <tr><td><code>expired</code></td><td>pendingの承認期限（24時間）切れ</td><td>見えない</td><td>DB更新ではなく、API表示時に計算</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>承認後の本文を直接編集するAPIはありません。これは「本人が承認した内容」と「夫婦共有Botが読む内容」がズレるのを防ぐためです。修正したいときは、旧議題を <code>withdrawn</code> にし、新しい下書きを作って再度承認します。なお、<code>cancelled</code> や <code>withdrawn</code> は削除ではなく状態変更なので、行自体はD1に残りますが夫婦共有Bot向けAPIには返りません。</p>
+  </section>
+
+  <section id="sec-6">
+    <h2><span class="sec-no">6</span>プライバシー保護の仕組み</h2>
+    <p>このシステムの核心は、AIを信頼して任せるのではなく、AIが間違えても被害が広がりにくい構造にしていることです。特に重要な区別は、<b>プロンプトはAIへのお願いで強制力はなく、実際に強制しているのはWorkers/D1側のコードとデータ設計</b>だという点です。</p>
+
+    <div class="finding ok">
+      <h3><span class="f-no">①</span>本人特定はBearerトークンだけで行う <span class="pill ok">実装済み</span></h3>
+      <p>リクエスト本文の <code>user_id</code> は使いません。Museが「私は夫です」と書いても信用されず、<code>connector_tokens</code> のハッシュ照合で本人を特定します。実装は <code>src/auth.ts</code>。</p>
+    </div>
+
+    <div class="finding ok">
+      <h3><span class="f-no">②</span>トークン平文をD1に保存しない <span class="pill ok">実装済み</span></h3>
+      <p>妻・夫のconnector tokenはSHA-256ハッシュだけを保存します。DBを見ても平文トークンは分かりません。承認URLに使うtokenもハッシュ保存です。</p>
+    </div>
+
+    <div class="finding ok">
+      <h3><span class="f-no">③</span>Museに承認APIを公開しない <span class="pill required">重要</span></h3>
+      <p><code>/openapi.json</code> には個人向け4操作だけを出し、<code>/approve/{token}</code> を載せていません。<code>/llms.txt</code> にも承認URLを自動送信しない指示があります。実装は <code>src/openapi.ts</code>。</p>
+    </div>
+
+    <div class="finding ok">
+      <h3><span class="f-no">④</span>夫婦共有BotはSQL条件でapprovedだけ <span class="pill ok">実装済み</span></h3>
+      <p>夫婦共有Bot向けAPIは専用トークンを要求し、D1クエリを <code>WHERE status = 'approved'</code> にしています。pending・cancelled・withdrawnは返りません。実装は <code>src/app.ts</code>。</p>
+    </div>
+
+    <div class="finding ok">
+      <h3><span class="f-no">⑤</span>入力を5項目だけに制限する <span class="pill ok">実装済み</span></h3>
+      <p>zodの <code>.strict()</code> で未知フィールドを拒否します。<code>privacy_confirmation</code> のような自己申告フラグを送っても承認済みにはなりません。実装は <code>src/validation.ts</code>。</p>
+    </div>
+
+    <div class="finding ok">
+      <h3><span class="f-no">⑥</span>重複防止・監査・ヘッダーで多層防御 <span class="pill ok">実装済み</span></h3>
+      <p><code>Idempotency-Key</code> で二重登録を防ぎ、監査ログに操作種別だけを残し、CSP・<code>nosniff</code>・<code>no-store</code>・簡易レート制限を付けています。監査ログに議題本文やトークンは保存しません。</p>
+    </div>
+
+    <div class="finding high">
+      <h3><span class="f-no">⑦</span>残存リスク: Museが指示に反する可能性は0ではない <span class="pill high">注意</span></h3>
+      <p>Custom Connectorとして動くMuseが、指示に反して承認ページへ自動POSTする可能性を技術的に100%排除できるわけではありません。OpenAPIから外す、承認URLを再表示しない、チェックボックス必須、content hash照合、監査ログ化という多層防御で下げている設計です。</p>
+      <p class="fix"><b>将来の強化策:</b> LINE個人トーク上の確認ボタンを必須にし、ブラウザだけでは承認できない構成へ寄せる案がドキュメントに書かれています。</p>
+    </div>
+  </section>
+
+  <section id="sec-7">
+    <h2><span class="sec-no">7</span>APIとデータベース</h2>
+    <span class="mini-label">APIの見取り図</span>
+    <div class="table-wrap">
+      <table class="nowrap-first">
+        <thead>
+          <tr><th>入口</th><th>誰が使うか</th><th>目的</th><th>重要な性質</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>GET /v1/whoami</code></td><td>個人Muse</td><td>トークンが妻・夫どちらのものか確認</td><td>トークンからroleを決める</td></tr>
+          <tr><td><code>POST /v1/share-topics</code></td><td>個人Muse</td><td>pending下書きを作る</td><td>共有ではない。approval_urlは初回だけ返す</td></tr>
+          <tr><td><code>GET /v1/share-topics</code></td><td>個人Muse</td><td>自分の議題だけ一覧</td><td>相手の議題は返らない</td></tr>
+          <tr><td><code>POST /v1/share-topics/{id}/revoke</code></td><td>個人Muse</td><td>自分の議題を取消し</td><td>pending→cancelled、approved→withdrawn</td></tr>
+          <tr><td><code>GET /approve/{token}</code></td><td>本人ブラウザ</td><td>共有内容の確認ページを表示</td><td>Muse向けOpenAPIには公開しない</td></tr>
+          <tr><td><code>POST /approve/{token}</code></td><td>本人ブラウザ</td><td>承認または取消し</td><td>承認時はチェックボックス必須。両操作でcontent hash照合</td></tr>
+          <tr><td><code>GET /v1/central/shared-topics</code></td><td>夫婦共有Bot</td><td>approved議題だけ読む</td><td>夫婦共有Bot専用トークン。個人トークンでは401</td></tr>
+          <tr><td><code>GET /openapi.json</code> / <code>GET /llms.txt</code></td><td>Muse設定者・Connector</td><td>操作仕様と禁止事項の discovery</td><td>夫婦共有Bot向けAPIや承認操作は公開しない</td></tr>
+          <tr><td><code>GET /health</code> / <code>GET /healthz</code></td><td>運用者</td><td>稼働確認</td><td>smoke testで利用</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <span class="mini-label">D1のテーブル</span>
+    <div class="table-wrap">
+      <table class="nowrap-first">
+        <thead>
+          <tr><th>テーブル</th><th>何を保存するか</th><th>重要な列</th><th>初心者向けの意味</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>users</code></td>
+            <td>妻・夫という2人の利用者</td>
+            <td><code>role</code><br><code>display_name</code></td>
+            <td>人間の名簿。roleは <code>wife</code> / <code>husband</code> の2択</td>
+          </tr>
+          <tr>
+            <td><code>connector_tokens</code></td>
+            <td>個人Muse用トークンのハッシュ</td>
+            <td><code>token_hash</code><br><code>revoked_at</code><br><code>last_used_at</code></td>
+            <td>鍵の台帳。平文ではなく指紋だけ保存する</td>
+          </tr>
+          <tr>
+            <td><code>share_topics</code></td>
+            <td>議題本文と承認状態</td>
+            <td><code>status</code><br><code>content_hash</code><br><code>approval_token_hash</code><br><code>idempotency_key</code></td>
+            <td>共有候補の保管庫。状態によって夫婦共有Botへの露出が決まる</td>
+          </tr>
+          <tr>
+            <td><code>audit_logs</code></td>
+            <td>誰がいつ何をしたかの操作履歴</td>
+            <td><code>actor_type</code><br><code>action</code><br><code>target_id</code></td>
+            <td>防犯カメラ。ただし本文やトークンは写さない</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">スキーマの一次情報は <code>migrations/0001_init.sql</code>。D1にはpendingも保存されますが、夫婦共有BotはD1へ直接アクセスせず、必ずWorkers経由でapprovedだけを読みます。</p>
+  </section>
+
+  <section id="sec-8">
+    <h2><span class="sec-no">8</span>Cloudflareとリポジトリ運用</h2>
+    <p>インフラは「Cloudflareダッシュボードを手で触った結果」ではなく、リポジトリ内の設定を正にする方針です。迷ったら次の対応表を見るとよいです。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ファイル / ディレクトリ</th><th>役割</th><th>初心者向けの意味</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>src/</code></td><td>Workers API本体</td><td>実際に動くサーバーコード</td></tr>
+          <tr><td><code>migrations/</code></td><td>D1スキーマ</td><td>データベースの机の形を作るSQL</td></tr>
+          <tr><td><code>wrangler.jsonc</code></td><td>Worker名、D1バインディング、公開URL、必要secret名</td><td>Cloudflare設定の設計図。秘密値そのものは入れない</td></tr>
+          <tr><td><code>scripts/bootstrap-cloudflare.mjs</code></td><td>D1確認・migration・secret確認・deploy・smoke test</td><td>Cloudflare環境を再現する自動セットアップ</td></tr>
+          <tr><td><code>scripts/smoke-remote.mjs</code></td><td>公開APIの健全性確認</td><td>デプロイ後に「本当に動くか」を叩いて確認</td></tr>
+          <tr><td><code>scripts/create-connector-token.mjs</code></td><td>妻・夫用トークン発行</td><td>平文は一度だけ表示。MuseのSecure Credentials Storeへ入れる</td></tr>
+          <tr><td><code>test/share-topics.test.ts</code></td><td>統合テスト</td><td>プライバシー不変条件が壊れていないか確認する</td></tr>
+          <tr><td><code>prompts/</code></td><td>Muse・夫婦共有Botのプロンプト</td><td>AIの振る舞いルール。サーバー側の強制力ではない</td></tr>
+          <tr><td><code>docs/</code></td><td>設計・運用ドキュメント</td><td>なぜこう作ったかの意図を残す場所</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>よく使うコマンドは次の4つです。</p>
+    <ul>
+      <li><b><code>npm run typecheck</code>:</b> TypeScriptの型エラーがないか確認する。</li>
+      <li><b><code>npm test</code>:</b> プライバシー分離や承認フローの統合テストを実行する。</li>
+      <li><b><code>npm run bootstrap</code>:</b> CloudflareのD1・secret・deploy・公開確認を冪等に実行する。</li>
+      <li><b><code>npm run smoke:remote</code>:</b> 公開中APIのhealth/OpenAPI/llms.txtなどを確認する。</li>
+    </ul>
+    <p>現在の公開ホストは <code>https://fufu-enman-api.kan-kan19980928.workers.dev</code> です。これはPoC用の <code>workers.dev</code> URLで、本番では独自ドメイン化が推奨されています。</p>
+  </section>
+
+  <section id="sec-9">
+    <h2><span class="sec-no">9</span>実装状況と今後</h2>
+    <div class="verdict-grid">
+      <div class="verdict-card">
+        <h3>Phase 1〜2 <span class="pill ok">実装済み</span></h3>
+        <p>個人Muse向けAPI、ブラウザ承認、D1永続化、夫婦共有Bot向けapproved読み取りAPI、監査ログ、統合テスト、Cloudflare bootstrapが入っています。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>Phase 3 <span class="pill ops">未実装</span></h3>
+        <p>Dify夫婦共有Bot連携。approved議題の統合、優先順位付け、アジェンダ生成を担う予定です。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>Phase 4 <span class="pill ops">未実装</span></h3>
+        <p>LINE Webhookと通知。夫婦共有Botとの対話専用で、個人Botの相談内容は送りません。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>Phase 5〜6 <span class="pill ops">未実装</span></h3>
+        <p>Google Calendar連携と月次自動化。生理周期などの機微情報は夫婦共有Botへ送らず、候補日だけを扱う方針です。</p>
+      </div>
+    </div>
+    <p>ここで大事なのは、「夫婦共有Bot用の読み取りAPIがある」ことと「Dify夫婦共有Bot本体がもう動いている」ことは別だという点です。現在は前者だけができています。</p>
+  </section>
+
+  <section id="sec-10">
+    <h2><span class="sec-no">10</span>よくある勘違い</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>勘違い</th><th>実際</th><th>理由</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>POST /v1/share-topics</code> したら共有された</td>
+            <td>まだpending。共有されていない</td>
+            <td>共有にはブラウザ承認が必要だから</td>
+          </tr>
+          <tr>
+            <td><code>approval_url</code> が返った=承認済み</td>
+            <td>URLは確認ページへの入り口にすぎない</td>
+            <td>本人がチェックしてPOSTするまで状態はpending</td>
+          </tr>
+          <tr>
+            <td>賢いAIなら承認も代行できる</td>
+            <td>設計上はさせない</td>
+            <td>Muse向けOpenAPIに承認操作を出していない。人間の明示操作を残すため</td>
+          </tr>
+          <tr>
+            <td>D1にpendingがあるなら夫婦共有Botも読める</td>
+            <td>夫婦共有BotはD1へ直接行かず、Workers経由でapprovedだけ読む</td>
+            <td>読み取り口のSQLが <code>status='approved'</code> に限定されている</td>
+          </tr>
+          <tr>
+            <td>妻と夫で同じトークンを使う</td>
+            <td>別トークン</td>
+            <td>トークンから本人を特定し、自分の議題だけに制限するため</td>
+          </tr>
+          <tr>
+            <td>承認後に内容を編集できる</td>
+            <td>編集APIはない</td>
+            <td>承認した内容と夫婦共有Botが読む内容の不一致を防ぐため</td>
+          </tr>
+          <tr>
+            <td>監査ログに相談内容が残る</td>
+            <td>残らない</td>
+            <td>監査には操作種別と対象IDだけを保存し、本文・トークン・承認URLを保存しない設計</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="sec-11">
+    <h2><span class="sec-no">11</span>ソースコードの読み方</h2>
+    <p>全部を一気に読む必要はありません。次の順番なら、設計意図→データ形→入口→状態遷移→証拠、の順に理解できます。</p>
+    <ol class="numbered">
+      <li><b><code>README.md</code>:</b> 実装済み・未実装・最重要不変条件を先に掴む。</li>
+      <li><b><code>docs/architecture.md</code>:</b> 論理構成と共有ライフサイクルの設計意図を読む。</li>
+      <li><b><code>migrations/0001_init.sql</code>:</b> どのデータがどのテーブルに入るかを見る。</li>
+      <li><b><code>src/validation.ts</code>:</b> Museから受け付ける入力が5項目だけであることを確認する。</li>
+      <li><b><code>src/auth.ts</code>:</b> Bearerトークンがどう本人特定に変わるかを見る。</li>
+      <li><b><code>src/app.ts</code>:</b> APIルート、pending作成、承認、取消し、夫婦共有Bot読み取りの本体を読む。</li>
+      <li><b><code>src/approval.ts</code>:</b> 本人が見る確認ページに何が書かれているかを確認する。</li>
+      <li><b><code>src/openapi.ts</code>:</b> Museに公開する操作と禁止ルールを確認する。</li>
+      <li><b><code>test/share-topics.test.ts</code>:</b> 実際に11件のテストで何が保証されているかを見る。</li>
+    </ol>
+    <p>混乱したときは、次の1文に戻ると整理しやすいです。</p>
+    <div class="verdict">
+      <span class="verdict-label">一行メンタルモデル</span>
+      <p class="answer">個人Museは「下書きを出せるだけ」、Workersは「門番」、D1は「台帳」、ブラウザ承認は「本人の判子」、夫婦共有Botは「承認済みだけを読む調整役」。</p>
+    </div>
+  </section>
+
+  <footer>
+    作成日: 2026-12-11 · 対象: <a href="https://github.com/bby-kanta/fufu-enman-bot">github.com/bby-kanta/fufu-enman-bot</a> の <code>main</code>（commit <code>d3d643a</code> 時点） · 主な参照: <code>README.md</code>, <code>docs/architecture.md</code>, <code>docs/security.md</code>, <code>docs/api.md</code>, <code>migrations/0001_init.sql</code>, <code>src/app.ts</code>, <code>src/auth.ts</code>, <code>src/openapi.ts</code>, <code>test/share-topics.test.ts</code>
+  </footer>
+</main>
+</div>
+<script>
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll(".toc a"));
+  var targets = links
+    .map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); })
+    .filter(Boolean);
+  if (!targets.length) return;
+
+  function onScroll() {
+    var pos = window.scrollY + 140;
+    var current = targets[0];
+    for (var i = 0; i < targets.length; i++) {
+      if (targets[i].offsetTop <= pos) current = targets[i];
+    }
+    links.forEach(function (a) {
+      a.classList.toggle("active", a.getAttribute("href") === "#" + current.id);
+    });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  onScroll();
+})();
+</script>
+</body>
+</html>
