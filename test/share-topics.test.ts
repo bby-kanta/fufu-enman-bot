@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SELF, env } from "cloudflare:test";
 import { sha256Hex } from "../src/crypto.js";
-import { computeLineSignature } from "../src/line.js";
+import { computeLineSignature, extractAgendaCommandEvents } from "../src/line.js";
 
 const WIFE_TOKEN = "feb_test_wife_token";
 const HUSBAND_TOKEN = "feb_test_husband_token";
@@ -99,6 +99,7 @@ describe("share topic API", () => {
   beforeEach(async () => {
     await testEnv.DB.batch([
       testEnv.DB.prepare("DELETE FROM audit_logs"),
+      testEnv.DB.prepare("DELETE FROM line_command_events"),
       testEnv.DB.prepare("DELETE FROM line_targets"),
       testEnv.DB.prepare("DELETE FROM action_items"),
       testEnv.DB.prepare("DELETE FROM share_topics"),
@@ -307,6 +308,25 @@ describe("share topic API", () => {
   });
 
 
+  it("recognizes only exact LINE agenda command forms", () => {
+    const eventFor = (text: string, id: string, sourceType = "group") => ({
+      type: "message",
+      webhookEventId: id,
+      source: { type: sourceType, groupId: "Ccommand-text" },
+      message: { type: "text", text }
+    });
+    const commands = extractAgendaCommandEvents([
+      eventFor("/agenda", "yes-1"),
+      eventFor("  /agenda  ", "yes-2"),
+      eventFor("/agenda@夫婦円満Bot", "yes-3"),
+      eventFor("／agenda", "yes-4"),
+      eventFor("/agenda 来月", "no-1"),
+      eventFor("今日は /agenda", "no-2"),
+      eventFor("/agenda", "no-3", "user")
+    ]);
+    expect(commands.map((command) => command.webhookEventId)).toEqual(["yes-1", "yes-2", "yes-3", "yes-4"]);
+  });
+
   it("discovers LINE group targets only with a valid signature and requires explicit activation", async () => {
     const payload = {
       destination: "Ubot",
@@ -398,6 +418,67 @@ describe("share topic API", () => {
     expect(activeTargets[0].target_id).toBe("Ctestgroup2");
   });
 
+
+  it("accepts /agenda only from an active LINE group and dedupes webhook events", async () => {
+    const groupId = "Ctestgroup-agenda-command";
+    const joinBody = JSON.stringify({
+      events: [{ type: "join", source: { type: "group", groupId } }]
+    });
+    const joinSignature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, joinBody);
+    await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": joinSignature },
+      body: joinBody
+    });
+
+    const commandPayload = {
+      events: [
+        {
+          type: "message",
+          webhookEventId: "evt-agenda-command-1",
+          source: { type: "group", groupId },
+          message: { type: "text", text: "/agenda" }
+        }
+      ]
+    };
+    const commandBody = JSON.stringify(commandPayload);
+    const commandSignature = await computeLineSignature(testEnv.LINE_CHANNEL_SECRET, commandBody);
+
+    const inactiveResponse = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": commandSignature },
+      body: commandBody
+    });
+    expect(inactiveResponse.status).toBe(200);
+    expect((await json(inactiveResponse)).agenda_commands_accepted).toBe(0);
+
+    const listed = await json(await SELF.fetch("https://test.example.com/v1/central/line/targets", { headers: auth(CENTRAL_TOKEN) }));
+    await SELF.fetch(`https://test.example.com/v1/central/line/targets/${listed.targets[0].id}/activate`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN)
+    });
+
+    const activeResponse = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": commandSignature },
+      body: commandBody
+    });
+    expect(activeResponse.status).toBe(200);
+    expect((await json(activeResponse)).agenda_commands_accepted).toBe(1);
+
+    const duplicateResponse = await SELF.fetch("https://test.example.com/line/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-line-signature": commandSignature },
+      body: commandBody
+    });
+    expect(duplicateResponse.status).toBe(200);
+    expect((await json(duplicateResponse)).agenda_commands_accepted).toBe(0);
+
+    const stored = await testEnv.DB
+      .prepare("SELECT webhook_event_id, command FROM line_command_events")
+      .all<{ webhook_event_id: string; command: string }>();
+    expect(stored.results).toEqual([{ webhook_event_id: "evt-agenda-command-1", command: "agenda" }]);
+  });
 
   it("deactivates a LINE group target when the bot leaves the group", async () => {
     const joinBody = JSON.stringify({

@@ -117,7 +117,9 @@ LINE通知では、Dify夫婦共有Botの回答やミーティング要約がLIN
 - activeグループは1件だけに制限する
 - LINE webhookは `x-line-signature` をHMAC-SHA256で検証する
 - 署名検証前にボディサイズを制限する
-- LINEグループ内のメッセージ本文は保存しない
+- LINEグループ内のメッセージ本文は保存しない。`/agenda` コマンドの判定だけをメモリ上で行い、追加指示や自由入力はDifyへ送らない
+- `/agenda` の重複実行防止のため、LINE webhook event IDと内部target IDだけを保存する
+- `/agenda` はactive化された夫婦グループからだけ受け付け、グループ単位でレート制限する
 - LINE送信はcentral API成功後の副次処理とし、失敗しても個人データやTODO保存を巻き戻さない
 - LINE channel secret/access tokenはMuseへ渡さない
 

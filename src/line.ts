@@ -98,3 +98,36 @@ export function extractGroupTarget(events: unknown): { targetType: "group"; targ
   }
   return targets;
 }
+
+export interface LineAgendaCommandEvent {
+  targetId: string;
+  webhookEventId: string | null;
+}
+
+function isAgendaCommandText(text: string): boolean {
+  const normalized = text.trim().toLowerCase().replace(/^／/, "/");
+  return normalized === "/agenda" || normalized.startsWith("/agenda@");
+}
+
+export function extractAgendaCommandEvents(events: unknown): LineAgendaCommandEvent[] {
+  if (!Array.isArray(events)) return [];
+  const commands: LineAgendaCommandEvent[] = [];
+  for (const event of events) {
+    if (!event || typeof event !== "object") continue;
+    const record = event as {
+      type?: unknown;
+      webhookEventId?: unknown;
+      source?: { type?: unknown; groupId?: unknown };
+      message?: { type?: unknown; text?: unknown };
+    };
+    if (record.type !== "message") continue;
+    if (record.source?.type !== "group" || typeof record.source.groupId !== "string" || !record.source.groupId) continue;
+    if (record.message?.type !== "text" || typeof record.message.text !== "string") continue;
+    if (!isAgendaCommandText(record.message.text)) continue;
+    commands.push({
+      targetId: record.source.groupId,
+      webhookEventId: typeof record.webhookEventId === "string" && record.webhookEventId ? record.webhookEventId : null
+    });
+  }
+  return commands;
+}

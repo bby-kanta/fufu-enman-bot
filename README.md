@@ -27,16 +27,17 @@
   - 夫婦共有Bot用トークンでのみアクセス可能
   - `approved` かつ未取消しの議題だけ返す
 - D1永続化、冪等キー、本文ハッシュ、取消し、監査ログ
-- Cloudflare Workers/Vitestによる17件の統合テスト
+- Cloudflare Workers/Vitestによる19件の統合テスト
 - Dify夫婦共有BotアプリのDSL管理・import/publish自動化
 - Workers経由でDifyへ承認済み議題だけを渡す中央API
 - 合意事項/TODOのD1永続化、個人Muse向けTODO確認・完了API
 - 個人Muse向け週次TODOリマインドの正本プロンプト
-- LINE夫婦グループへの一方通行通知基盤（webhook署名検証、グループ検出、明示的active化、テスト投稿）
+- LINE夫婦グループ通知基盤（webhook署名検証、グループ検出、明示的active化、テスト投稿）
+- LINEグループ内の `/agenda` コマンドによるアジェンダ生成・投稿
 
 未実装:
 
-- LINE上でのコマンド入力・双方向会話
+- LINE上での自由入力・双方向会話
 - Google Calendar連携（Phase 5）
 - 月次自動化（Phase 6）
 

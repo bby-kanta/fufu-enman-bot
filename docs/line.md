@@ -1,6 +1,6 @@
 # LINE連携（夫婦グループ通知）
 
-現時点のLINE連携は **夫婦グループへの一方通行通知** です。LINE上でBotと会話したり、LINEコマンドでアジェンダ生成したりする機能はまだありません。
+現時点のLINE連携は **夫婦グループへの通知 + 限定コマンド** です。active化された夫婦グループで `/agenda` を送ると、承認済み議題からアジェンダを生成してLINEへ投稿できます。LINE上での自由入力・双方向会話はまだありません。
 
 ## 1. できること
 
@@ -10,6 +10,16 @@
   - Difyが返したアジェンダ/ファシリテーション/まとめ本文を投稿
 - `POST /v1/central/meetings/summarize`
   - 保存されたTODO件数、保留件数、TODO概要を投稿
+
+また、active化された夫婦グループで次を送るとアジェンダ生成を開始します。
+
+```text
+/agenda
+```
+
+コマンドは非同期で実行されます。LINE webhookへはすぐ200を返し、Difyでの生成が終わったら同じグループへpush投稿します。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
+
+`/agenda` に追加の文章を付けても、現時点ではコマンドとして扱いません。追加指示付きで生成したい場合は、これまでどおり `meeting:admin` を使ってください。
 
 LINE未設定やグループ未有効化でもこれらのAPI自体は失敗しません。レスポンスの `line_notification` に `sent:false` と理由が入ります。
 
@@ -107,7 +117,19 @@ npm run line:admin -- deactivate --id linetarget_...
 
 ## 4. 日常の使い方
 
-アジェンダを生成し、結果をLINEへ投稿するには:
+### LINEグループから実行
+
+active化済みの夫婦グループで次を送ります。
+
+```text
+/agenda
+```
+
+数秒〜数十秒後に、Difyが生成した今月のアジェンダが同じグループへ投稿されます。対象月は実行時点の日本時間の月です。コマンドは1グループあたり5分間に3件までです。
+
+### Macから実行
+
+対象月や追加指示を変えたい場合は、これまでどおりcentral API経由で実行できます。基本形:
 
 ```bash
 npm run meeting:admin -- agenda
@@ -146,7 +168,7 @@ LINEグループへ送られるもの:
 送られないもの:
 
 - 個人Museの相談履歴
-- LINEグループ内のメッセージ本文（WorkersはグループID検出だけを行い、本文は保存しません）
+- LINEグループ内のメッセージ本文（Workersは `/agenda` かどうかの判定だけをメモリ上で行い、本文は保存しません）
 
 Botがグループから退出したイベントを受け取った場合、そのグループは自動的にinactiveになります。
 - pending/cancelled/withdrawn議題
@@ -166,6 +188,14 @@ Botがグループから退出したイベントを受け取った場合、そ�
 - `LINE_CHANNEL_SECRET` が正しいか
 - Botがグループに参加しているか
 - グループでメッセージを送ったか
+
+### `/agenda` を送っても投稿されない
+
+- 対象グループが `npm run line:admin -- list` で `[active]` になっているか
+- コマンドが余計な文章なしの `/agenda` になっているか
+- 5分間に3件を超えて送っていないか
+- Workers logsや監査ログに `line_agenda_command_failed` がないか
+- `DIFY_API_KEY` と `LINE_CHANNEL_ACCESS_TOKEN` がWorkers secretへ登録されているか
 
 ### central APIレスポンスが `line_not_configured`
 

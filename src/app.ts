@@ -13,6 +13,7 @@ import {
 } from "./db.js";
 import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject } from "./dify.js";
 import {
+  extractAgendaCommandEvents,
   extractGroupTarget,
   LineApiError,
   publicLineTarget,
@@ -243,22 +244,16 @@ interface LineNotificationResult {
   reason?: string;
 }
 
-async function notifyActiveLineGroup(c: Context, input: { kind: string; text: string }): Promise<LineNotificationResult> {
-  if (!c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+async function pushLineToTarget(env: Env, target: LineTargetRow, input: { kind: string; text: string }): Promise<LineNotificationResult> {
+  if (!env.LINE_CHANNEL_ACCESS_TOKEN) {
     return { sent: false, reason: "line_not_configured" };
-  }
-  const target = await (c.env.DB as D1Database)
-    .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
-    .first<LineTargetRow>();
-  if (!target) {
-    return { sent: false, reason: "no_active_line_group" };
   }
 
   try {
-    await pushLineText({ accessToken: c.env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
+    await pushLineText({ accessToken: env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
   } catch (error) {
     const status = error instanceof LineApiError ? error.status : null;
-    await insertAudit(c.env.DB, {
+    await insertAudit(env.DB, {
       actorType: "system",
       actorId: "line-notifier",
       action: "line_notification_failed",
@@ -269,7 +264,7 @@ async function notifyActiveLineGroup(c: Context, input: { kind: string; text: st
     return { sent: false, reason: status ? `line_api_http_${status}` : "line_push_failed" };
   }
 
-  await insertAudit(c.env.DB, {
+  await insertAudit(env.DB, {
     actorType: "system",
     actorId: "line-notifier",
     action: "line_notification_sent",
@@ -278,6 +273,19 @@ async function notifyActiveLineGroup(c: Context, input: { kind: string; text: st
     metadata: { kind: input.kind }
   });
   return { sent: true };
+}
+
+async function notifyActiveLineGroup(c: Context, input: { kind: string; text: string }): Promise<LineNotificationResult> {
+  if (!c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+    return { sent: false, reason: "line_not_configured" };
+  }
+  const target = await (c.env.DB as D1Database)
+    .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
+    .first<LineTargetRow>();
+  if (!target) {
+    return { sent: false, reason: "no_active_line_group" };
+  }
+  return pushLineToTarget(c.env, target, input);
 }
 
 function lineChatNotificationText(input: { task: string; answer: string; month: string; topicCount: number }): string {
@@ -289,6 +297,90 @@ ${input.answer}
 ---
 対象月: ${input.month}
 承認済み議題: ${input.topicCount}件`);
+}
+
+function lineAgendaFailureText(): string {
+  return truncateLineText(`【夫婦共有Bot】
+
+アジェンダを生成できませんでした。時間をおいて、もう一度 /agenda を送ってください。繰り返し失敗する場合は管理者に確認してください。`);
+}
+
+function lineAgendaErrorReason(error: unknown): string {
+  if (error instanceof DifyNotConfiguredError) return "dify_not_configured";
+  if (error instanceof DifyApiError) return `dify_api_http_${error.status}`;
+  if (error instanceof LineApiError) return `line_api_http_${error.status}`;
+  if (error instanceof Error && error.name === "AbortError") return "dify_timeout";
+  return "line_agenda_command_error";
+}
+
+async function processLineAgendaCommand(env: Env, target: LineTargetRow): Promise<void> {
+  const month = currentJapanMonthKey();
+  try {
+    await insertAudit(env.DB, {
+      actorType: "system",
+      actorId: "line-agenda-command",
+      action: "line_agenda_command_started",
+      targetId: target.id,
+      targetType: "line_target",
+      metadata: { month }
+    });
+
+    const rows = await approvedTopicRows(env.DB, month);
+    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, unixNow())));
+    const result = await callDifyChat({
+      apiKey: env.DIFY_API_KEY,
+      baseUrl: env.DIFY_API_BASE_URL,
+      task: "agenda",
+      month,
+      topicsJson,
+      query: "承認済み共有議題から、今月の夫婦ミーティングアジェンダを作成してください。共有されていない情報は使わないでください。"
+    });
+
+    await insertAudit(env.DB, {
+      actorType: "system",
+      actorId: "line-agenda-command",
+      action: "line_agenda_dify_completed",
+      targetId: result.conversationId,
+      targetType: "dify_conversation",
+      metadata: { month, topic_count: rows.length }
+    });
+
+    const notification = await pushLineToTarget(env, target, {
+      kind: "line_command_agenda",
+      text: lineChatNotificationText({ task: "agenda", answer: result.answer, month, topicCount: rows.length })
+    });
+    if (!notification.sent) {
+      await insertAudit(env.DB, {
+        actorType: "system",
+        actorId: "line-agenda-command",
+        action: "line_agenda_command_failed",
+        targetId: target.id,
+        targetType: "line_target",
+        metadata: { month, reason: notification.reason ?? "line_push_failed" }
+      });
+      return;
+    }
+
+    await insertAudit(env.DB, {
+      actorType: "system",
+      actorId: "line-agenda-command",
+      action: "line_agenda_command_completed",
+      targetId: target.id,
+      targetType: "line_target",
+      metadata: { month, topic_count: rows.length }
+    });
+  } catch (error) {
+    const reason = lineAgendaErrorReason(error);
+    await insertAudit(env.DB, {
+      actorType: "system",
+      actorId: "line-agenda-command",
+      action: "line_agenda_command_failed",
+      targetId: target.id,
+      targetType: "line_target",
+      metadata: { month, reason }
+    }).catch(() => undefined);
+    await pushLineToTarget(env, target, { kind: "line_command_agenda_error", text: lineAgendaFailureText() }).catch(() => undefined);
+  }
 }
 
 function ownerLabel(owner: ActionItemRow["assignee_role"]): string {
@@ -374,6 +466,7 @@ export function createApp() {
     }
 
     const seenTargets = extractGroupTarget(payload.events);
+    const agendaCommands = extractAgendaCommandEvents(payload.events);
     const now = unixNow();
     let registered = 0;
     for (const seen of seenTargets) {
@@ -417,7 +510,50 @@ export function createApp() {
       }
     }
 
-    return c.json({ ok: true, group_targets_seen: seenTargets.length, new_group_targets: registered });
+    let acceptedAgendaCommands = 0;
+    const fallbackCommandTasks: Promise<void>[] = [];
+    for (const command of agendaCommands) {
+      const target = await c.env.DB
+        .prepare("SELECT * FROM line_targets WHERE target_id = ? AND target_type = 'group'")
+        .bind(command.targetId)
+        .first<LineTargetRow>();
+      if (!target || target.active !== 1) continue;
+
+      if (command.webhookEventId) {
+        const inserted = await c.env.DB
+          .prepare("INSERT OR IGNORE INTO line_command_events (webhook_event_id, line_target_id, command, created_at) VALUES (?, ?, 'agenda', ?)")
+          .bind(command.webhookEventId, target.id, now)
+          .run();
+        if ((inserted.meta?.changes ?? 0) === 0) continue;
+      }
+
+      if (!takeRateLimit(`line-agenda-command:${target.target_id}`, 3, 5 * 60_000)) {
+        await insertAudit(c.env.DB, {
+          actorType: "system",
+          actorId: "line-webhook",
+          action: "line_agenda_command_rate_limited",
+          targetId: target.id,
+          targetType: "line_target"
+        });
+        continue;
+      }
+
+      const task = processLineAgendaCommand(c.env, target);
+      try {
+        c.executionCtx.waitUntil(task);
+      } catch {
+        fallbackCommandTasks.push(task);
+      }
+      acceptedAgendaCommands += 1;
+    }
+    if (fallbackCommandTasks.length) await Promise.all(fallbackCommandTasks);
+
+    return c.json({
+      ok: true,
+      group_targets_seen: seenTargets.length,
+      new_group_targets: registered,
+      agenda_commands_accepted: acceptedAgendaCommands
+    });
   });
 
   app.get("/health", (c) => c.json({ ok: true, service: APP_NAME }));
