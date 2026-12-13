@@ -44,7 +44,7 @@ bootstrapが行うこと:
 ## 現在のDify設計
 
 - mode: `advanced-chat`
-- model: `gpt-5.4-mini` / provider `langgenius/openai/openai`
+- model: `gpt-5-mini` / provider `langgenius/openai/openai`
 - memory: 有効
 - memory window: 有効、20件
 - 入力変数:
