@@ -79,3 +79,64 @@ Dify Cloud server 1.20時点では、difyctlの公開カタログにService API 
 キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。`wrangler.jsonc`では`DIFY_API_KEY`をrequired secretとして宣言しているため、登録後に`npm run bootstrap`で存在確認できます。
 
 将来difyctlがAPI key管理に対応したら、`scripts/bootstrap-dify.mjs`へ追加します。
+
+## セルフホスト構成（現在の本番）
+
+2026-12時点の本番はDify Cloudではなく、Mac上のセルフホスト構成です。
+
+```text
+Cloudflare Workers
+  ↓ https://usermacbook-air.tail3840d9.ts.net/v1 （Tailscale Funnel、/v1のみ公開）
+このMacの nginx (Docker) :8080
+  ↓
+Dify CE 1.20 (Docker Compose、/Users/user/dify/docker)
+  ↓ host.docker.internal:11434
+Ollama (brew services、0.0.0.0:11434で待受け)
+  モデル: swallow-qwen3:8b (fuukeidaisuki/qwen3-swallow-v0.2:8b-rl のタグ)
+```
+
+### 構成要素の管理場所
+
+| 対象 | 場所 | 備考 |
+|---|---|---|
+| Dify CE | `/Users/user/dify/docker` で `docker compose up -d` | `restart: always` 付き |
+| Dify管理アカウント | メール `admin@fufu-enman.local`、パスワードはキーチェーン `fufu-enman-dify-local-admin` | ローカル専用 |
+| Ollama | `~/Library/LaunchAgents/sh.brew.ollama.plist` | `OLLAMA_HOST=0.0.0.0:11434` を追加済み。編集後は `brew services restart` ではなく `launchctl bootout` + `bootstrap` で反映（brewがplistを再生成するため） |
+| Tailscale Funnel | `tailscale funnel --bg --set-path /v1 http://localhost:8080/v1` | `/v1` 以外は公開しない。管理画面はインターネットから到達不可 |
+| スリープ防止 | `~/Library/LaunchAgents/local.fufu-keep-awake.plist`（`caffeinate -s`） | AC電源接続時のみスリープ防止 |
+| Docker Desktop自動起動 | settings-store.json の `AutoStart: true` | ログイン時に起動 |
+
+### セルフホスト側のDSLビルド
+
+```bash
+node scripts/build-dify-dsl.mjs \
+  --provider langgenius/ollama/ollama \
+  --model swallow-qwen3:8b \
+  --out dist/dify/shared-couple-agent.selfhost.yml
+```
+
+セルフホストDifyへのimportはdifyctlを`http://localhost:8080`へログインし直して行います。
+
+```bash
+difyctl login --server http://localhost:8080 --insecure
+# ブラウザで /device を開きコードを承認（要コンソールログイン）
+```
+
+### 品質上の注意
+
+- 8Bモデルの生成には1件あたり2〜4分かかる。Workers側のfetch timeoutは300秒に引き上げ済み
+- qwen3系はthinkingを有効にしたまま使う。無効化すると速くならない上に創作防止ルールの遵守が悪化することを確認済み
+- thinkタグはWorkers側の`stripThinkTags`で除去する
+- 創作防止ルール（「出力の根拠」節）はクラウド・セルフホスト両方に効く。変更したら両方へpublishすること
+
+### クラウドへの切り戻し
+
+1. `wrangler.jsonc`の`DIFY_API_BASE_URL`を`https://api.dify.ai/v1`へ戻す
+2. Dify CloudでAPI keyを再作成し`npx wrangler secret put DIFY_API_KEY`で更新（セルフホスト用キーで上書き済みのため）
+3. `npm run deploy`
+
+### 運用上の制約
+
+- Macが再起動するとログイン画面で止まる。ログインしないとDocker・Ollama・Tailscaleが上がらないので、再起動後は1回ログインが必要
+- macOSのアップデート自動再起動は無効化推奨
+- 蓋を閉じた運用はAC電源接続が前提（`caffeinate -s`はAC時だけ有効）
