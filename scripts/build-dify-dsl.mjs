@@ -7,7 +7,9 @@ const templatePath = resolve(root, "dify/shared-couple-agent.template.yml");
 const promptPath = resolve(root, "prompts/shared-couple-agent.md");
 const outputPath = resolve(root, "dist/dify/shared-couple-agent.yml");
 
-export function buildDifyDsl() {
+export function buildDifyDsl(options = {}) {
+  const modelProvider = options.modelProvider ?? "langgenius/openai/openai";
+  const modelName = options.modelName ?? "gpt-5-mini";
   const template = readFileSync(templatePath, "utf8");
   const canonicalPrompt = readFileSync(promptPath, "utf8").trim();
   const systemPrompt = `${canonicalPrompt}
@@ -38,17 +40,30 @@ export function buildDifyDsl() {
   if (!template.includes("__SHARED_COUPLE_AGENT_SYSTEM_PROMPT__")) {
     throw new Error("template placeholder not found");
   }
-  return template.replace("__SHARED_COUPLE_AGENT_SYSTEM_PROMPT__", replacement);
+  return template
+    .replace("__SHARED_COUPLE_AGENT_SYSTEM_PROMPT__", replacement)
+    .replaceAll("__DIFY_MODEL_PROVIDER__", modelProvider)
+    .replaceAll("__DIFY_MODEL_NAME__", modelName);
 }
 
-export function writeDifyDsl() {
-  const yaml = buildDifyDsl();
-  mkdirSync(dirname(outputPath), { recursive: true });
-  writeFileSync(outputPath, yaml);
-  return outputPath;
+export function writeDifyDsl(options = {}) {
+  const yaml = buildDifyDsl(options);
+  const target = options.outputPath ?? outputPath;
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, yaml);
+  return target;
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  const path = writeDifyDsl();
+  const args = process.argv.slice(2);
+  const readArg = (name) => {
+    const index = args.indexOf(name);
+    return index >= 0 ? args[index + 1] : undefined;
+  };
+  const path = writeDifyDsl({
+    modelProvider: readArg("--provider"),
+    modelName: readArg("--model"),
+    outputPath: readArg("--out") ? resolve(root, readArg("--out")) : undefined
+  });
   console.log(`Dify DSL written: ${path}`);
 }

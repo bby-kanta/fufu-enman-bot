@@ -114,8 +114,8 @@ workflow:
           completion_params:
             temperature: 0.2
           mode: chat
-          name: gpt-5-mini
-          provider: langgenius/openai/openai
+          name: __DIFY_MODEL_NAME__
+          provider: __DIFY_MODEL_PROVIDER__
         prompt_template:
         - role: system
           text: __SHARED_COUPLE_AGENT_SYSTEM_PROMPT__

@@ -29,11 +29,18 @@ export class DifyApiError extends Error {
   }
 }
 
+export function stripThinkTags(text: string): string {
+  let result = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
+  const unclosed = result.search(/<think(?:ing)?>/i);
+  if (unclosed >= 0) result = result.slice(0, unclosed);
+  return result.trim();
+}
+
 export async function callDifyChat(input: DifyChatInput): Promise<DifyChatResult> {
   if (!input.apiKey) throw new DifyNotConfiguredError();
   const baseUrl = (input.baseUrl ?? "https://api.dify.ai/v1").replace(/\/$/, "");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), 300_000);
   try {
     const response = await fetch(`${baseUrl}/chat-messages`, {
       method: "POST",
@@ -56,9 +63,11 @@ export async function callDifyChat(input: DifyChatInput): Promise<DifyChatResult
     });
     if (!response.ok) throw new DifyApiError(response.status);
     const body = (await response.json()) as Record<string, unknown>;
-    const answer = typeof body.answer === "string" ? body.answer : null;
+    const rawAnswer = typeof body.answer === "string" ? body.answer : null;
     const conversationId = typeof body.conversation_id === "string" ? body.conversation_id : null;
-    if (!answer || !conversationId) throw new Error("Dify API response did not include answer and conversation_id");
+    if (!rawAnswer || !conversationId) throw new Error("Dify API response did not include answer and conversation_id");
+    const answer = stripThinkTags(rawAnswer);
+    if (!answer) throw new Error("Dify API answer was empty after removing think blocks");
     return {
       answer,
       conversationId,

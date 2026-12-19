@@ -10,7 +10,7 @@
   "observability": { "enabled": true },
   "vars": {
     "PUBLIC_URL": "https://fufu-enman-api.kan-kan19980928.workers.dev",
-    "DIFY_API_BASE_URL": "https://api.dify.ai/v1"
+    "DIFY_API_BASE_URL": "https://usermacbook-air.tail3840d9.ts.net/v1"
   },
   "d1_databases": [
     {
