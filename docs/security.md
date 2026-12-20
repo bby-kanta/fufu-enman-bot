@@ -132,7 +132,7 @@ LINE通知では、Dify夫婦共有Botの回答やミーティング要約がLIN
 | 妻専用connector token | 妻のMuse Secure Credentials Store + D1にはhash | 妻Museのみ |
 | 夫専用connector token | 夫のMuse Secure Credentials Store + D1にはhash | 夫Museのみ |
 | CENTRAL_API_KEY | Workers secret | 渡さない |
-| Dify API key | Workers secret | 渡さない |
+| Dify API key | Macの `~/.config/fufu-enman/puller.env`（Workersには置かない） | 渡さない |
 | LINE channel secret/access token | Workers secret | 渡さない |
 | Google OAuth client secret | Workers secretまたはGCP側管理 | 渡さない |
 
@@ -147,3 +147,13 @@ Muse側の情報では、Custom Connector登録後にホストや認証方式を
 2026-12-11のPoCで、`Python-urllib/3.9` のUser-AgentからのリクエストがCloudflare error 1010で遮断されることを確認しました。curl相当のUser-Agentでは正常に到達しました。
 
 Muse Custom ConnectorがどのUser-Agentでアクセスするかは公開仕様だけでは未確認です。Muse実機PoCで403/error 1010が出る場合は、Workersコードや認証ではなくCloudflare側のBot遮断を疑ってください。その場合の本番寄り対策は、独自ドメインをCloudflare zoneへ移し、Browser Integrity CheckやWAF/Bot設定を調整することです。workers.devでは細かい制御ができない可能性があるため、接続方式が安定したら独自ドメイン化を優先します。
+
+## 12. ネットワーク公開面
+
+2026-12-20時点の公開面は次のとおり。
+
+- インターネットから到達できるのはCloudflare Workersのみ。Macへの内向き経路はない
+- Tailscale Funnelは廃止済み。Tailscale自体も切断状態（`tailscale down`）で、必要時だけ手動で上げる運用
+- Mac上のDify CE・postgres等はDocker Desktopがloopbackにだけバインドしており外部から到達できない
+- OllamaだけはDockerコンテナからのアクセスを許可する都合上 `*:11434` で待ち受けるため、pfファイアウォールでループバック発の接続のみ許可している。設定は `local/pf/` を参照。LANやpublic Wi-Fi上の他機器からは到達できない
+- macOSメジャーアップデートで `/etc/pf.conf` が初期化された場合は `sudo bash local/pf/setup.sh` を再実行する
