@@ -586,7 +586,7 @@
       <div style="overflow-x:auto;">
         <svg class="svg-arch" viewBox="0 0 1120 650" role="img" aria-labelledby="arch-title arch-desc">
           <title id="arch-title">夫婦円満Botのシステム構成図</title>
-          <desc id="arch-desc">個人MuseとブラウザがCloudflare Workersへ接続し、WorkersがD1、LINE、Tailscale Funnel経由のDify/Ollamaと通信する構成図。</desc>
+          <desc id="arch-desc">個人MuseとブラウザがCloudflare Workersへ接続し、Mac上のpull workerがWorkersをポーリングしてDify/Ollamaで生成する構成図。</desc>
           <defs>
             <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead" /></marker>
             <marker id="arrow-ok" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead-ok" /></marker>
@@ -622,12 +622,12 @@
           <text x="440" y="153" text-anchor="middle" class="tiny">fufu-enman-api</text>
           <rect x="325" y="220" width="230" height="64" class="node storage" />
           <text x="440" y="247" text-anchor="middle" class="node-title">Cloudflare D1</text>
-          <text x="440" y="265" text-anchor="middle" class="small">議題・TODO・LINE管理・監査</text>
+          <text x="440" y="265" text-anchor="middle" class="small">議題・TODO・ジョブ・LINE管理・監査</text>
 
           <!-- mac nodes -->
           <rect x="655" y="82" width="180" height="62" class="node infra" />
-          <text x="745" y="107" text-anchor="middle" class="node-title">Tailscale Funnel</text>
-          <text x="745" y="126" text-anchor="middle" class="small">/v1だけを公開</text>
+          <text x="745" y="107" text-anchor="middle" class="node-title">pull worker (Go)</text>
+          <text x="745" y="126" text-anchor="middle" class="small">30秒ごとに中央へpoll</text>
           <rect x="870" y="82" width="180" height="62" class="node infra" />
           <text x="960" y="107" text-anchor="middle" class="node-title">nginx</text>
           <text x="960" y="126" text-anchor="middle" class="small">127.0.0.1:8080</text>
@@ -665,10 +665,10 @@
           <text x="452" y="201" class="edge-label">SQLで読み書き</text>
 
           <!-- worker to dify -->
-          <path d="M555 130 C590 128 620 118 655 114" class="edge accent" marker-end="url(#arrow-accent)" />
-          <text x="575" y="105" class="edge-label">Dify APIへPOST</text>
+          <path d="M655 114 C620 118 590 128 555 130" class="edge accent" marker-end="url(#arrow-accent)" />
+          <text x="571" y="105" class="edge-label">jobをpoll・結果を返却</text>
           <path d="M835 113 L870 113" class="edge" marker-end="url(#arrow)" />
-          <text x="852" y="99" text-anchor="middle" class="edge-label">proxy</text>
+          <text x="852" y="99" text-anchor="middle" class="edge-label">localhost</text>
           <path d="M960 144 L960 184" class="edge" marker-end="url(#arrow)" />
           <text x="973" y="168" class="edge-label">/v1</text>
           <path d="M870 218 L835 218" class="edge" marker-end="url(#arrow)" />
@@ -694,7 +694,7 @@
         <span><i class="storage"></i>データ保存</span>
       </div>
     </div>
-    <p>クラウド側で常時動くのはCloudflare Workers、D1、LINE platformです。Dify CEとOllamaはMac上で動くため、アジェンダ生成の時だけMac側の稼働が必要です。両者の橋渡しをしているのがTailscale Funnelです。</p>
+    <p>クラウド側で常時動くのはCloudflare Workers、D1、LINE platformです。Dify CEとOllamaはMac上で動きます。両者の橋渡しはMac上のpull workerが行い、30秒ごとに中央APIへ外向きにポーリングしてジョブを取りに行きます。Mac側へ内向きに開いた通信経路はありません。スリープ中のジョブはキューに残り、起きたタイミングで処理されます。</p>
   </section>
 
   <section id="sec-2">
@@ -737,10 +737,10 @@
             <td><code>swallow-qwen3:8b</code> モデル</td>
           </tr>
           <tr>
-            <td>Tailscale Funnel</td>
-            <td>MacとTailscale網</td>
-            <td>Mac上のDify API <code>/v1</code> へ外部からのリクエストを届ける</td>
-            <td>通信経路。アプリデータそのものは保存しない</td>
+            <td>pull worker</td>
+            <td>Mac上のLaunchAgent</td>
+            <td>中央APIからジョブを取り出し、ローカルDifyで生成して結果を返す</td>
+            <td>なし。ジョブの中継だけを行う</td>
           </tr>
           <tr>
             <td>LINE Messaging API</td>
@@ -763,7 +763,7 @@
           <tr><td>HMAC署名</td><td>秘密鍵と本文から計算した確認印です。LINE webhookが本物かどうかを確かめるために使います。</td></tr>
           <tr><td>Dify CE</td><td>DifyのCommunity Editionです。今回はDify CloudではなくMac上のDockerで動かしています。</td></tr>
           <tr><td>chatflow</td><td>Dify上で入力から回答までの流れを定義したものです。このアプリではStart、LLM、Answerの3段です。</td></tr>
-          <tr><td>Funnel</td><td>Tailscaleが提供する公開用の通信経路です。ここではMac上のDify APIのうち <code>/v1</code> だけを外部から呼べるようにしています。</td></tr>
+          <tr><td>pull worker</td><td>Mac上で常駐するGo製のワーカーです。30秒ごとに中央APIをポーリングし、ジョブを取り出してローカルのDifyで実行し、結果を返します。Mac側へ内向きに開いた通信経路はありません。</td></tr>
         </tbody>
       </table>
     </div>
@@ -860,24 +860,24 @@
         <div class="flow-arrow"><span>↓ active確認 + 5分間に3件までの制限</span></div>
         <div class="flow-step">
           <span class="who">Workers → LINE</span>
-          <span class="what">webhookへすぐ200を返し、裏側では <code>executionCtx.waitUntil</code> で生成処理を続けます。LINEを待たせたままにはしません。</span>
+          <span class="what">webhookへすぐ200を返します。生成はここでは行わず、LINEを待たせません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 非同期処理開始</span></div>
+        <div class="flow-arrow"><span>↓ ジョブ登録</span></div>
         <div class="flow-step">
           <span class="who">Workers → D1</span>
-          <span class="what">現在の日本時間の月を使い、その月の <code>approved</code> 議題だけを読み出します。</span>
+          <span class="what">現在の日本時間の月を使い、その月の <code>approved</code> 議題だけを読み出し、生成指示と一緒に <code>dify_jobs</code> テーブルへジョブとして保存します。</span>
         </div>
-        <div class="flow-arrow"><span>↓ topics_jsonを作成</span></div>
+        <div class="flow-arrow"><span>↓ Macのpull workerが30秒ごとにpoll</span></div>
         <div class="flow-step">
-          <span class="who">Workers → Dify</span>
-          <span class="what"><code>https://usermacbook-air.tail3840d9.ts.net/v1/chat-messages</code> へPOSTします。入力は <code>task=agenda</code>、対象月、承認済み議題JSON、固定の生成指示です。</span>
+          <span class="who">pull worker → Workers</span>
+          <span class="what"><code>POST /v1/central/jobs/claim</code> でジョブを取り出します。Macからの外向き接続だけで、Mac側に公開された穴はありません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ Tailscale Funnel → nginx → Dify → Ollama</span></div>
+        <div class="flow-arrow"><span>↓ localhost経由で Dify → Ollama</span></div>
         <div class="flow-step">
           <span class="who">Dify + Ollama</span>
-          <span class="what">夫婦共有Botのプロンプトと承認済み議題を使ってアジェンダを生成します。ローカル8Bモデルのため、数十秒から数分かかります。</span>
+          <span class="what">夫婦共有Botのプロンプトと承認済み議題を使ってアジェンダを生成します。ローカル8Bモデルのため、2〜4分かかります。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 逆順でWorkersへ回答が戻る</span></div>
+        <div class="flow-arrow"><span>↓ pull workerが結果をPOST</span></div>
         <div class="flow-step">
           <span class="who">Workers</span>
           <span class="what">回答から <code>&lt;think&gt;</code> と <code>&lt;thinking&gt;</code> のブロックを取り除きます。取り除いた後の本文が空ならエラーにします。</span>
@@ -911,22 +911,16 @@
             <td>もともとD1にある議題と状態</td>
           </tr>
           <tr>
-            <td>Workers → Dify <code>/v1/chat-messages</code></td>
-            <td><code>Authorization: Bearer &lt;DIFY_API_KEY&gt;</code></td>
+            <td>pull worker → Workers <code>/v1/central/jobs/claim</code> など</td>
+            <td><code>Authorization: Bearer &lt;CENTRAL_API_KEY&gt;</code></td>
+            <td>ジョブのclaim、結果・失敗の返却</td>
+            <td>D1のジョブ状態と結果本文</td>
+          </tr>
+          <tr>
+            <td>pull worker → Dify <code>/v1/chat-messages</code></td>
+            <td><code>Authorization: Bearer &lt;LOCAL_DIFY_API_KEY&gt;</code>。localhostのみ</td>
             <td>task、month、topics_json、query、conversation_id</td>
             <td>Dify側の会話管理データ</td>
-          </tr>
-          <tr>
-            <td>Tailscale Funnel → nginx</td>
-            <td>公開パスを <code>/v1</code> に限定</td>
-            <td>HTTPSで受けたAPIリクエスト</td>
-            <td>なし。Mac上のnginxへ転送する</td>
-          </tr>
-          <tr>
-            <td>nginx → Dify api</td>
-            <td>Docker内部ネットワーク</td>
-            <td><code>/v1</code> へのAPIリクエスト</td>
-            <td>DifyのPostgreSQLに会話管理データ</td>
           </tr>
           <tr>
             <td>Dify → Ollama</td>
@@ -947,17 +941,12 @@
 
   <section id="sec-5">
     <h2><span class="sec-no">5</span>Mac内のDifyとOllama</h2>
-    <p>Workersが呼ぶDifyのURLは1つだけですが、Mac内部では複数の要素が順番に処理しています。</p>
+    <p>pull workerが呼ぶDifyのURLは1つだけですが、Mac内部では複数の要素が順番に処理しています。すべてMacの中で完結し、インターネットには出ません。</p>
     <div class="flow-wrap">
       <div class="flow">
         <div class="flow-step">
-          <span class="who">Cloudflare Workers</span>
-          <span class="what"><code>DIFY_API_BASE_URL</code> に設定されたTailscale FunnelのURLへ <code>POST /chat-messages</code> を送ります。タイムアウトは300秒です。</span>
-        </div>
-        <div class="flow-arrow"><span>↓ インターネット経由のHTTPS</span></div>
-        <div class="flow-step">
-          <span class="who">Tailscale Funnel</span>
-          <span class="what"><code>https://usermacbook-air.tail3840d9.ts.net/v1</code> を受け、<code>http://localhost:8080/v1</code> へproxyします。公開するのは <code>/v1</code> だけです。</span>
+          <span class="who">pull worker</span>
+          <span class="what">claimしたジョブの内容を <code>http://localhost:8080/v1/chat-messages</code> へPOSTします。生成中は接続を保ったまま応答を待ちます。</span>
         </div>
         <div class="flow-arrow"><span>↓ Macのlocalhost</span></div>
         <div class="flow-step">
@@ -996,7 +985,7 @@
       <li>相手の立場に触れる必要がある場合は「相手の考えは未確認。ミーティングで確認する」と明記する。</li>
       <li>解決案や質問の候補は提案してよいが、誰かの発言や主張のように書かない。</li>
     </ul>
-    <p class="note">Difyの管理画面は <code>http://localhost:8080/signin</code> です。Tailscale Funnelで公開しているのはAPI用の <code>/v1</code> だけなので、管理画面はインターネットから開けません。</p>
+    <p class="note">Difyの管理画面は <code>http://localhost:8080/signin</code> です。Dockerはloopbackにだけバインドされ、Tailscale Funnelも廃止済みなので、管理画面もAPIもこのMacの外からは到達できません。</p>
   </section>
 
   <section id="sec-6">
@@ -1133,19 +1122,19 @@
       <div class="flow">
         <div class="flow-step">
           <span class="who">管理者のMac</span>
-          <span class="what"><code>fufu meeting chat --task facilitate ...</code> を実行します。内部的にはcentralキーで <code>POST /v1/central/dify/chat</code> を呼びます。</span>
+          <span class="what"><code>fufu meeting chat --task facilitate ...</code> を実行します。内部的にはcentralキーで <code>POST /v1/central/jobs</code> へジョブを登録し、完了までポーリングします。</span>
         </div>
         <div class="flow-arrow"><span>↓ centralキー認証</span></div>
         <div class="flow-step">
           <span class="who">Workers</span>
-          <span class="what">対象月のapproved議題をD1から読み、<code>topics_json</code> としてDifyへ渡します。Dify応答はactiveなLINEグループにも投稿されます。</span>
+          <span class="what">対象月のapproved議題をD1から読み、<code>topics_json</code> としてジョブに積みます。Macのpull workerが生成し、応答はactiveなLINEグループにも投稿されます。</span>
         </div>
         <div class="flow-arrow"><span>↓ ミーティング後</span></div>
         <div class="flow-step">
           <span class="who">管理者のMac</span>
           <span class="what"><code>fufu meeting summarize --conversation-id ...</code> を実行します。</span>
         </div>
-        <div class="flow-arrow"><span>↓ Difyで合意事項JSONを生成</span></div>
+        <div class="flow-arrow"><span>↓ ジョブ経由でDifyが合意事項JSONを生成</span></div>
         <div class="flow-step">
           <span class="who">Workers</span>
           <span class="what">Difyの回答がJSONか、期待したschemaかを検査します。通った合意事項だけをD1の <code>action_items</code> へupsertします。</span>
@@ -1176,8 +1165,8 @@
           </tr>
           <tr>
             <td>Mac側</td>
-            <td>Docker Desktop、Dify CE、Ollama、Tailscale Funnel</td>
-            <td>議題登録はできても、Difyを使うアジェンダ生成や要約が失敗する</td>
+            <td>Docker Desktop、Dify CE、Ollama、pull worker</td>
+            <td>議題登録はできる。アジェンダ生成や要約はジョブに溜まり、Macが起きてから処理される</td>
           </tr>
         </tbody>
       </table>
@@ -1188,7 +1177,7 @@
       <div class="flow">
         <div class="flow-step">
           <span class="who">Mac再起動後</span>
-          <span class="what">まずユーザーがログインします。ログインしないとDocker Desktop、Ollama、Tailscaleが上がらない運用です。</span>
+          <span class="what">まずユーザーがログインします。ログインしないとDocker Desktop、Ollama、pull workerが上がらない運用です。</span>
         </div>
         <div class="flow-arrow"><span>↓ ログイン</span></div>
         <div class="flow-step">
@@ -1202,13 +1191,8 @@
         </div>
         <div class="flow-arrow"><span>↓ 並行して起動</span></div>
         <div class="flow-step">
-          <span class="who">Tailscale Funnel</span>
-          <span class="what"><code>/v1</code> を <code>localhost:8080/v1</code> へproxyする公開用の通信経路を提供します。</span>
-        </div>
-        <div class="flow-arrow"><span>↓ AC電源接続時</span></div>
-        <div class="flow-step">
-          <span class="who">caffeinate</span>
-          <span class="what">LaunchAgentが <code>caffeinate -s</code> を動かし、Macがスリープしないようにします。</span>
+          <span class="who">pull worker</span>
+          <span class="what">LaunchAgentが <code>fufu-puller</code> を起動し、30秒ごとに中央APIへジョブを取りに行きます。スリープしても問題なく、ジョブはキューに残ります。</span>
         </div>
       </div>
     </div>
@@ -1217,7 +1201,7 @@
     <ul class="command-list">
       <li><code>docker ps</code>: Dify関連コンテナが上がっているか。</li>
       <li><code>curl http://localhost:11434/api/tags</code>: Ollamaが応答し、モデルがあるか。</li>
-      <li><code>/Applications/Tailscale.app/Contents/MacOS/Tailscale funnel status</code>: <code>/v1</code> のproxyが有効か。</li>
+      <li><code>tail /tmp/fufu-puller.log</code>: pull workerがポーリングを続けているか。</li>
       <li><code>curl https://fufu-enman-api.kan-kan19980928.workers.dev/health</code>: Cloudflare Workersが応答するか。</li>
     </ul>
 
@@ -1234,7 +1218,7 @@
           </tr>
           <tr>
             <td>監査ログに <code>dify_timeout</code> またはDify系エラー</td>
-            <td>Macのスリープ、ログイン状態、Docker、Ollama、Tailscale Funnel</td>
+            <td>Macのログイン状態、Docker、Ollama、pull worker（<code>/tmp/fufu-puller.log</code>）</td>
             <td>WorkersとLINEは生きていても、Mac側の生成経路だけ止まっている可能性があります</td>
           </tr>
           <tr>
@@ -1308,7 +1292,7 @@
     <ul class="command-list">
       <li><code>fufu dify build-dsl --provider langgenius/ollama/ollama --model swallow-qwen3:8b --out dist/dify/shared-couple-agent.selfhost.yml</code></li>
     </ul>
-    <p>現在の <code>wrangler.jsonc</code> では、<code>DIFY_API_BASE_URL</code> がTailscale FunnelのURLを指しています。この1行がWorkersの向き先をDify CloudではなくMac上のDify CEへ変えています。</p>
+    <p>WorkersはDifyと直接通信しません。pull workerの設定ファイル <code>~/.config/fufu-enman/puller.env</code> が <code>http://localhost:8080/v1</code> を指しており、これが生成をMac上のDify CEへ向けています。Dify Cloudへ切り戻す場合は、この向き先とAPIキーを変えるだけで済みます。</p>
   </section>
 
   <section id="sec-11">
@@ -1341,8 +1325,8 @@
           </tr>
           <tr>
             <td>Dify Cloudへデータが行っている</td>
-            <td>現在の本番ではMac上のDify CEへ行く</td>
-            <td><code>DIFY_API_BASE_URL</code> がTailscale Funnel経由のローカルDifyを指しているため</td>
+            <td>現在の本番ではMac上のDify CEで処理される</td>
+            <td>pull workerがlocalhostのDify CEへ向いているため</td>
           </tr>
           <tr>
             <td>アジェンダは毎月自動で作られる</td>
@@ -1373,12 +1357,12 @@
       <li><b><code>src/app.ts</code>:</b> APIルート、承認、LINE webhook、Dify呼び出し、TODO保存の本体を読む。</li>
       <li><b><code>src/auth.ts</code>:</b> Bearerトークンから本人を特定する処理を読む。</li>
       <li><b><code>src/dify.ts</code>:</b> DifyへのPOST、300秒タイムアウト、thinkタグ除去を読む。</li>
-      <li><b><code>src/line.ts</code>:</b> LINE署名検証、push送信、<code>/agenda</code> 判定を読む。</li>
-      <li><b><code>migrations/</code>:</b> D1にどのテーブルがあるかを確認する。</li>
-      <li><b><code>wrangler.jsonc</code>:</b> Worker名、公開URL、D1バインディング、Dify接続先を確認する。</li>
+      <li><b><code>cloudflare/src/line.ts</code>:</b> LINE署名検証、push送信、<code>/agenda</code> 判定を読む。</li>
+      <li><b><code>cloudflare/migrations/</code>:</b> D1にどのテーブルがあるかを確認する。</li>
+      <li><b><code>cloudflare/wrangler.jsonc</code>:</b> Worker名、公開URL、D1バインディングを確認する。</li>
       <li><b><code>dify/shared-couple-agent.template.yml</code>:</b> Start、LLM、Answerのchatflowを確認する。</li>
       <li><b><code>prompts/shared-couple-agent.md</code>:</b> 夫婦共有Botに課した創作防止ルールを確認する。</li>
-      <li><b><code>docs/dify.md</code>:</b> セルフホストDify、Ollama、Tailscale Funnelの運用詳細を確認する。</li>
+      <li><b><code>docs/dify.md</code>:</b> セルフホストDify、Ollama、pull workerの運用詳細を確認する。</li>
       <li><b><code>docs/line.md</code>:</b> LINEグループのactive化と <code>/agenda</code> の運用を確認する。</li>
     </ol>
     <p>迷ったときは次の順で質問を分解してください。</p>

@@ -39,10 +39,12 @@ Difyが返した生の会話やJSON全文は保存しません。schema検証を
 
 ## 中央側API
 
-### 会話する
+生成はすべて非同期ジョブです。WorkersはDifyと直接通信せず、D1の`dify_jobs`にenqueueし、Macのpull workerが実行します。
+
+### ジョブを登録する
 
 ```http
-POST /v1/central/dify/chat
+POST /v1/central/jobs
 Authorization: Bearer <CENTRAL_API_KEY>
 ```
 
@@ -57,22 +59,16 @@ body例:
 }
 ```
 
-Workersは`month`の`approved`議題だけを取得し、`topics_json`としてDifyへ渡します。pending/withdrawnの議題や個人Museの会話は送りません。
+`task`は`agenda` / `facilitate` / `summarize_agreements`。enqueue時点で`month`の`approved`議題だけがスナップショットされ、`topics_json`としてジョブに積まれます。pending/withdrawnの議題や個人Museの会話は含まれません。`summarize_agreements`では`conversation_id`が必須です。
 
-### 合意事項を保存する
+### 結果を取得する
 
 ```http
-POST /v1/central/meetings/summarize
+GET /v1/central/jobs/<job_id>
 Authorization: Bearer <CENTRAL_API_KEY>
 ```
 
-body例:
-
-```json
-{
-  "month": "2026-05",
-  "conversation_id": "<dify conversation id>"
-}
+`status`が`completed`になると`answer`が入ります。`summarize_agreements`ジョブの場合、完了時にWorkersが回答JSONを検証して`action_items`へ登録し、結果を`postprocess`に入れます。通常は`fufu meeting`コマンドがこのポーリングを行います。
 ```
 
 WorkersはDifyへ`summarize_agreements`を実行し、返ってきたJSONを検証して`action_items`へupsertします。同じ`dedupe_key`の合意を再importしても重複作成せず、完了済みTODOをopenへ戻しません。

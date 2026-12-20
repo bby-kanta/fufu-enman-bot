@@ -6,6 +6,7 @@ const CENTRAL_TOKEN = testEnv.CENTRAL_API_KEY;
 
 beforeEach(async () => {
   await testEnv.DB.prepare("DELETE FROM dify_jobs").run();
+  await testEnv.DB.prepare("DELETE FROM action_items").run();
 });
 
 function auth(token: string) {
@@ -16,13 +17,13 @@ async function json(response: Response) {
   return response.json() as Promise<any>;
 }
 
-async function insertJob(id = "job_test_1") {
+async function insertJob(id = "job_test_1", options: { task?: string; conversationId?: string } = {}) {
   const now = Math.floor(Date.now() / 1000);
   await testEnv.DB.prepare(
-    `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, topic_count, created_at)
-     VALUES (?, 'agenda', '2026-12', 'pending', '[]', 'テスト指示', 0, ?)`
+    `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, conversation_id, topic_count, created_at)
+     VALUES (?, ?, '2026-12', 'pending', '[]', 'テスト指示', ?, 0, ?)`
   )
-    .bind(id, now)
+    .bind(id, options.task ?? "agenda", options.conversationId ?? null, now)
     .run();
   return id;
 }
@@ -102,5 +103,108 @@ describe("dify job queue", () => {
     const row = await jobRow(id);
     expect(row.error).toBe("local dify unreachable");
     expect(row.attempts).toBe(3);
+  });
+
+  it("enqueues a job via the central endpoint with defaults", async () => {
+    const response = await SELF.fetch("https://test.example.com/v1/central/jobs", {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN),
+      body: JSON.stringify({ task: "agenda", month: "2026-12" })
+    });
+    expect(response.status).toBe(201);
+    const body = await json(response);
+    expect(body.status).toBe("pending");
+    expect(body.task).toBe("agenda");
+
+    const row = await jobRow(body.job_id);
+    expect(row.query).toContain("アジェンダ");
+    expect(row.status).toBe("pending");
+  });
+
+  it("requires conversation_id for summarize_agreements and query for facilitate", async () => {
+    const missingConversation = await SELF.fetch("https://test.example.com/v1/central/jobs", {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN),
+      body: JSON.stringify({ task: "summarize_agreements" })
+    });
+    expect(missingConversation.status).toBe(400);
+
+    const missingQuery = await SELF.fetch("https://test.example.com/v1/central/jobs", {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN),
+      body: JSON.stringify({ task: "facilitate" })
+    });
+    expect(missingQuery.status).toBe(400);
+  });
+
+  it("returns job status without leaking topics_json", async () => {
+    const id = await insertJob("job_status");
+    const response = await SELF.fetch(`https://test.example.com/v1/central/jobs/${id}`, {
+      headers: auth(CENTRAL_TOKEN)
+    });
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(body.id).toBe(id);
+    expect(body.status).toBe("pending");
+    expect(body.answer).toBeNull();
+    expect(JSON.stringify(body)).not.toContain("topics_json");
+  });
+
+  it("returns 404 for unknown job status", async () => {
+    const response = await SELF.fetch("https://test.example.com/v1/central/jobs/job_missing", {
+      headers: auth(CENTRAL_TOKEN)
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it("imports action items when a summarize job completes", async () => {
+    const id = await insertJob("job_summarize", { task: "summarize_agreements", conversationId: "conv-sum" });
+    await SELF.fetch("https://test.example.com/v1/central/jobs/claim", { method: "POST", headers: auth(CENTRAL_TOKEN) });
+
+    const summary = {
+      agreements: [
+        { topic: "家事分担", decision: "平日の夕食は夫が担当する", owner: "husband", due: "2027-01-31", check_next_month: true },
+        { topic: "送迎", decision: "土曜は交互制にする", owner: "both", due: "", check_next_month: true }
+      ],
+      deferred: [{ topic: "夏休みの旅行", reason: "繁忙期が終わってから決める" }]
+    };
+    const response = await SELF.fetch(`https://test.example.com/v1/central/jobs/${id}/complete`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN),
+      body: JSON.stringify({ answer: JSON.stringify(summary), conversation_id: "conv-sum", message_id: "msg-1" })
+    });
+    expect(response.status).toBe(200);
+
+    const row = await jobRow(id);
+    expect(row.status).toBe("completed");
+    const postprocess = JSON.parse(row.postprocess_json);
+    expect(postprocess.error).toBeNull();
+    expect(postprocess.imported_count).toBe(2);
+    expect(postprocess.action_items[0].topic).toBe("家事分担");
+    expect(postprocess.action_items[0].assignee_role).toBe("husband");
+    expect(postprocess.deferred).toHaveLength(1);
+
+    const items = await testEnv.DB.prepare("SELECT * FROM action_items").all<any>();
+    expect(items.results).toHaveLength(2);
+
+    const status = await json(await SELF.fetch(`https://test.example.com/v1/central/jobs/${id}`, { headers: auth(CENTRAL_TOKEN) }));
+    expect(status.postprocess.imported_count).toBe(2);
+  });
+
+  it("records a postprocess error when the summary JSON is invalid", async () => {
+    const id = await insertJob("job_bad_summary", { task: "summarize_agreements", conversationId: "conv-bad" });
+    await SELF.fetch("https://test.example.com/v1/central/jobs/claim", { method: "POST", headers: auth(CENTRAL_TOKEN) });
+    const response = await SELF.fetch(`https://test.example.com/v1/central/jobs/${id}/complete`, {
+      method: "POST",
+      headers: auth(CENTRAL_TOKEN),
+      body: JSON.stringify({ answer: "JSONではない普通の回答文です" })
+    });
+    expect(response.status).toBe(200);
+
+    const row = await jobRow(id);
+    expect(row.status).toBe("completed");
+    expect(JSON.parse(row.postprocess_json).error).toBe("summary_json_invalid");
+    const items = await testEnv.DB.prepare("SELECT * FROM action_items").all<any>();
+    expect(items.results).toHaveLength(0);
   });
 });

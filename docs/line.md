@@ -4,12 +4,10 @@
 
 ## 1. できること
 
-次のcentral APIが成功したとき、有効化された夫婦グループへLINE投稿します。
+`dify_jobs`のジョブが完了したとき、enqueue時に解決された有効な夫婦グループへLINE投稿します。
 
-- `POST /v1/central/dify/chat`
-  - Difyが返したアジェンダ/ファシリテーション/まとめ本文を投稿
-- `POST /v1/central/meetings/summarize`
-  - 保存されたTODO件数、保留件数、TODO概要を投稿
+- `agenda` / `facilitate` ジョブ: Difyが返した本文を投稿
+- `summarize_agreements` ジョブ: 保存されたTODO件数、保留件数、TODO概要を投稿。回答JSONの検証に失敗した場合は失敗の通知を投稿
 
 また、active化された夫婦グループで次を送るとアジェンダ生成を開始します。
 
@@ -19,9 +17,9 @@
 
 コマンドは非同期で実行されます。LINE webhookへはすぐ200を返し、Difyでの生成が終わったら同じグループへpush投稿します。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
 
-`/agenda` に追加の文章を付けても、現時点ではコマンドとして扱いません。追加指示付きで生成したい場合は、これまでどおり `meeting:admin` を使ってください。
+`/agenda` に追加の文章を付けても、現時点ではコマンドとして扱いません。追加指示付きで生成したい場合は `fufu meeting chat` を使ってください。
 
-LINE未設定やグループ未有効化でもこれらのAPI自体は失敗しません。レスポンスの `line_notification` に `sent:false` と理由が入ります。
+LINE未設定やグループ未有効化でもジョブ自体は失敗しません。投稿だけスキップされます。
 
 ## 2. 料金
 

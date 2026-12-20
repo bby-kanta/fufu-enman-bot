@@ -275,7 +275,7 @@ func cmdBootstrapDify(args []string) {
 		"webapp": map[string]any{
 			"enabled": webappEnabledOut,
 		},
-		"manual_next_step": "Dify Cloud server 1.20 does not expose Service API key management through difyctl. Create/copy the app API key once in the Dify console, then store it as the Workers DIFY_API_KEY secret.",
+		"manual_next_step": "difyctl does not expose Service API key management. Create/copy the app API key once in the Dify console, then set it as LOCAL_DIFY_API_KEY in ~/.config/fufu-enman/puller.env and restart the pull worker.",
 	}
 	encoded, _ := json.MarshalIndent(summary, "", "  ")
 	fmt.Println(string(encoded))

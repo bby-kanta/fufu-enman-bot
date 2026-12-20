@@ -9,8 +9,7 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "vars": {
-    "PUBLIC_URL": "https://fufu-enman-api.kan-kan19980928.workers.dev",
-    "DIFY_API_BASE_URL": "https://usermacbook-air.tail3840d9.ts.net/v1"
+    "PUBLIC_URL": "https://fufu-enman-api.kan-kan19980928.workers.dev"
   },
   "d1_databases": [
     {
@@ -21,6 +20,6 @@
     }
   ],
   "secrets": {
-    "required": ["CENTRAL_API_KEY", "DIFY_API_KEY"]
+    "required": ["CENTRAL_API_KEY"]
   }
 }

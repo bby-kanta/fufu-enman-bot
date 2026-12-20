@@ -69,26 +69,26 @@ DIFY_WEBAPP_ENABLED=true fufu dify bootstrap
 
 ## Service API keyだけ手動
 
-Dify Cloud server 1.20時点では、difyctlの公開カタログにService API keyの作成・削除・ローテーション操作がありません。そのため、次だけDifyコンソールで1回行います。
+difyctl 1.20時点では、公開カタログにService API keyの作成・削除・ローテーション操作がありません。そのため、次だけDifyコンソールで1回行います。
 
 1. 夫婦共有Botアプリを開く
 2. APIアクセス/Service APIキー画面でキーを作成
 3. キーをコピー
-4. Workers secret `DIFY_API_KEY`へ登録
+4. `~/.config/fufu-enman/puller.env` の `LOCAL_DIFY_API_KEY` に設定し、pull workerを再起動
 
-キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。`wrangler.jsonc`では`DIFY_API_KEY`をrequired secretとして宣言しているため、登録後に`fufu cloudflare bootstrap`で存在確認できます。
+キーはGitにもチャットにも貼りません。WorkersはDifyと通信しないため、Cloudflare側にDifyのキーは置きません。キーが存在するのはMacのpuller.envだけです。
 
 将来difyctlがAPI key管理に対応したら、`fufu dify bootstrap`（`local/internal/cli/dify_bootstrap.go`）へ追加します。
 
 ## セルフホスト構成（現在の本番）
 
-2026-12時点の本番はDify Cloudではなく、Mac上のセルフホスト構成です。
+2026-12時点の本番はDify Cloudではなく、Mac上のセルフホスト構成です。WorkersはDifyと一切通信せず、全生成はD1のジョブキュー経由でMacのpull workerに届きます。Macからインターネット方向への接続だけで成立し、内向きに開いている穴はありません。
 
 ```text
-Cloudflare Workers
-  ↓ https://usermacbook-air.tail3840d9.ts.net/v1 （Tailscale Funnel、/v1のみ公開）
-このMacの nginx (Docker) :8080
-  ↓
+Cloudflare Workers（D1のdify_jobsにenqueueするだけ）
+  ↑ 30秒ごとのポーリング（外向き接続のみ）
+Macのpull worker (Go、~/.local/bin/fufu-puller)
+  ↓ http://localhost:8080/v1 （loopbackのみ）
 Dify CE 1.20 (Docker Compose、/Users/user/dify/docker)
   ↓ host.docker.internal:11434
 Ollama (brew services、0.0.0.0:11434で待受け)
@@ -102,8 +102,6 @@ Ollama (brew services、0.0.0.0:11434で待受け)
 | Dify CE | `/Users/user/dify/docker` で `docker compose up -d` | `restart: always` 付き |
 | Dify管理アカウント | メール `admin@fufu-enman.local`、パスワードはキーチェーン `fufu-enman-dify-local-admin` | ローカル専用 |
 | Ollama | `~/Library/LaunchAgents/sh.brew.ollama.plist` | `OLLAMA_HOST=0.0.0.0:11434` を追加済み。編集後は `brew services restart` ではなく `launchctl bootout` + `bootstrap` で反映（brewがplistを再生成するため） |
-| Tailscale Funnel | `tailscale funnel --bg --set-path /v1 http://localhost:8080/v1` | `/v1` 以外は公開しない。管理画面はインターネットから到達不可 |
-| スリープ防止 | `~/Library/LaunchAgents/local.fufu-keep-awake.plist`（`caffeinate -s`） | AC電源接続時のみスリープ防止 |
 | Docker Desktop自動起動 | settings-store.json の `AutoStart: true` | ログイン時に起動 |
 
 ### セルフホスト側のDSLビルド
@@ -124,23 +122,25 @@ difyctl login --server http://localhost:8080 --insecure
 
 ### 品質上の注意
 
-- 8Bモデルの生成には1件あたり2〜4分かかる。Workers側のfetch timeoutは300秒に引き上げ済み
+- 8Bモデルの生成には1件あたり2〜4分かかる。非同期ジョブなので利用者が待つ必要はない
 - qwen3系はthinkingを有効にしたまま使う。無効化すると速くならない上に創作防止ルールの遵守が悪化することを確認済み
 - thinkタグはWorkers側の`stripThinkTags`で除去する
 - 創作防止ルール（「出力の根拠」節）はクラウド・セルフホスト両方に効く。変更したら両方へpublishすること
 
 ### クラウドへの切り戻し
 
-1. `wrangler.jsonc`の`DIFY_API_BASE_URL`を`https://api.dify.ai/v1`へ戻す
-2. Dify CloudでAPI keyを再作成し`npx wrangler secret put DIFY_API_KEY`で更新（セルフホスト用キーで上書き済みのため）
-3. `cd cloudflare && npm run deploy`
+キュー型になってから、WorkersはDifyの存在を知りません。切り戻しはpull workerの向き先を変えるだけで完了します。
+
+1. Dify CloudでAPI keyを作成
+2. `~/.config/fufu-enman/puller.env` の `LOCAL_DIFY_BASE_URL` を `https://api.dify.ai/v1`、`LOCAL_DIFY_API_KEY` をクラウドのキーに変更
+3. `launchctl kickstart -k gui/$(id -u)/local.fufu-puller`
 
 ### ジョブキューとpull worker
 
-`/agenda`は同期実行ではなく、D1の`dify_jobs`テーブルにenqueueされます。Mac上のpull worker（Go製、`local/cmd/pull-worker`）が30秒ごとに中央APIをポーリングし、pending jobをclaimしてローカルDifyで実行、結果を中央APIへ返します。LINEへの投稿はWorkers側で行います。
+`/agenda`も`fufu meeting`系コマンドも、すべてD1の`dify_jobs`テーブルにenqueueされます。Mac上のpull worker（Go製、`local/cmd/pull-worker`）が30秒ごとに中央APIをポーリングし、pending jobをclaimしてローカルDifyで実行、結果を中央APIへ返します。LINEへの投稿はWorkers側で行います。
 
-- Macがスリープ中でもjobは失われず、起きたときに処理される
-- pull型なのでTailscale Funnelでの公開は不要になった（後述のとおり段階的に縮小可能）
+- Macがスリープ中でもjobは失われず、起きたときに処理される。スリープ防止は意図的に入れていない
+- 2026-12-20にTailscale Funnelを廃止した。Macへ内向きに開いている経路はない
 - claimから15分経っても完了しないjobは再claimされる。失敗は3回までリトライし、超えたらfailedになってLINEへ失敗通知が出る
 - 設定は`~/.config/fufu-enman/puller.env`（chmod 600）。バイナリは`~/.local/bin/fufu-puller`
 - 起動は`~/Library/LaunchAgents/local.fufu-puller.plist`
@@ -154,6 +154,6 @@ launchctl kickstart -k gui/$(id -u)/local.fufu-puller
 
 ### 運用上の制約
 
-- Macが再起動するとログイン画面で止まる。ログインしないとDocker・Ollama・Tailscaleが上がらないので、再起動後は1回ログインが必要
+- Macが再起動するとログイン画面で止まる。ログインしないとDocker・Ollamaが上がらないので、再起動後は1回ログインが必要
 - macOSのアップデート自動再起動は無効化推奨
-- 蓋を閉じた運用はAC電源接続が前提（`caffeinate -s`はAC時だけ有効）
+- スリープや蓋を閉じた状態で問題ない。jobはキューに残り、起きたタイミングで処理される

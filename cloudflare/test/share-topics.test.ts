@@ -513,25 +513,18 @@ describe("share topic API", () => {
     expect(after.targets[0].active).toBe(false);
   });
 
-  it("returns 503 for central Dify calls until DIFY_API_KEY is configured", async () => {
-    const response = await SELF.fetch("https://test.example.com/v1/central/dify/chat", {
-      method: "POST",
-      headers: { ...auth(CENTRAL_TOKEN), "content-type": "application/json" },
-      body: JSON.stringify({
-        task: "agenda",
-        month: "2026-05",
-        query: "今月のアジェンダを作ってください"
-      })
-    });
-    expect(response.status).toBe(503);
-    expect((await json(response)).detail).toContain("Dify API key");
-
-    const personal = await SELF.fetch("https://test.example.com/v1/central/dify/chat", {
+  it("rejects personal connector tokens on central job endpoints", async () => {
+    const personal = await SELF.fetch("https://test.example.com/v1/central/jobs", {
       method: "POST",
       headers: { ...auth(WIFE_TOKEN), "content-type": "application/json" },
-      body: JSON.stringify({ task: "agenda", query: "test" })
+      body: JSON.stringify({ task: "agenda" })
     });
     expect(personal.status).toBe(401);
+
+    const personalStatus = await SELF.fetch("https://test.example.com/v1/central/jobs/job_x", {
+      headers: auth(WIFE_TOKEN)
+    });
+    expect(personalStatus.status).toBe(401);
   });
 
 });

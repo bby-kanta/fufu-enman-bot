@@ -30,6 +30,16 @@ export const centralDifyChatInputSchema = z
 export const completeDifyJobInputSchema = z
   .object({
     answer: boundedText(20000),
+    conversation_id: z.string().trim().min(1).max(128).optional(),
+    message_id: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+
+export const enqueueDifyJobInputSchema = z
+  .object({
+    task: difyTaskSchema,
+    query: boundedText(4000).optional(),
+    month: monthQuerySchema.optional(),
     conversation_id: z.string().trim().min(1).max(128).optional()
   })
   .strict();

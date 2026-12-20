@@ -11,7 +11,7 @@ import {
   type AuthUser,
   type ShareTopicRow
 } from "./db.js";
-import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject, stripThinkTags } from "./dify.js";
+import { extractJsonObject, stripThinkTags } from "./dify.js";
 import {
   extractAgendaCommandEvents,
   extractGroupTarget,
@@ -27,13 +27,12 @@ import { problem } from "./problem.js";
 import { clientIp, takeRateLimit } from "./ratelimit.js";
 import { currentJapanMonthKey, unixNow } from "./time.js";
 import {
-  centralDifyChatInputSchema,
   completeDifyJobInputSchema,
+  enqueueDifyJobInputSchema,
   failDifyJobInputSchema,
   meetingSummarySchema,
   monthQuerySchema,
-  shareTopicInputSchema,
-  summarizeMeetingInputSchema
+  shareTopicInputSchema
 } from "./validation.js";
 import { renderApprovalPage, renderInvalidPage, renderStatusPage } from "./approval.js";
 
@@ -41,8 +40,6 @@ export interface Env {
   DB: D1Database;
   PUBLIC_URL: string;
   CENTRAL_API_KEY: string;
-  DIFY_API_KEY?: string;
-  DIFY_API_BASE_URL?: string;
   LINE_CHANNEL_SECRET?: string;
   LINE_CHANNEL_ACCESS_TOKEN?: string;
 }
@@ -199,44 +196,6 @@ async function approvedTopicRows(db: D1Database, month: string | undefined, limi
   return result.results ?? [];
 }
 
-function difyFailureResponse(c: Context, error: unknown): Response {
-  if (error instanceof DifyNotConfiguredError) {
-    return problem(c, 503, "Dify API key is not configured on this Worker");
-  }
-  if (error instanceof DifyApiError) {
-    return problem(c, 502, `Dify API request failed with HTTP ${error.status}`);
-  }
-  if (error instanceof Error && error.name === "AbortError") {
-    return problem(c, 504, "Dify API request timed out");
-  }
-  return problem(c, 502, "Dify API request failed");
-}
-
-async function difyChatOrResponse(
-  c: Context,
-  input: {
-    task: "agenda" | "facilitate" | "summarize_agreements";
-    month: string;
-    topicsJson: string;
-    query: string;
-    conversationId?: string;
-  }
-) {
-  try {
-    return await callDifyChat({
-      apiKey: c.env.DIFY_API_KEY,
-      baseUrl: c.env.DIFY_API_BASE_URL,
-      task: input.task,
-      month: input.month,
-      topicsJson: input.topicsJson,
-      query: input.query,
-      conversationId: input.conversationId
-    });
-  } catch (error) {
-    return difyFailureResponse(c, error);
-  }
-}
-
 function canAccessActionItem(row: ActionItemRow, role: "wife" | "husband"): boolean {
   return row.assignee_role === "both" || row.assignee_role === role;
 }
@@ -308,8 +267,105 @@ function lineAgendaFailureText(): string {
 }
 
 const AGENDA_QUERY = "承認済み共有議題から、今月の夫婦ミーティングアジェンダを作成してください。共有されていない情報は使わないでください。";
+const SUMMARIZE_QUERY =
+  "これまでの会話内容から、合意事項と保留事項を抽出してください。必ず指定されたJSONオブジェクトだけを返し、Markdownコードフェンスや説明文は付けないでください。ownerはwife/husband/bothのいずれかにしてください。";
 const JOB_CLAIM_TIMEOUT_SECONDS = 15 * 60;
 const JOB_MAX_ATTEMPTS = 3;
+
+function lineSummarizeFailureText(): string {
+  return truncateLineText(`【夫婦共有Bot】
+
+ミーティングのまとめを処理できませんでした。AIの回答が期待するJSON形式ではありませんでした。fufu meeting summarize をもう一度試してください。`);
+}
+
+interface AgreementImport {
+  items: ActionItemRow[];
+  deferred: unknown[];
+  error: "summary_json_invalid" | "summary_schema_invalid" | null;
+}
+
+async function importAgreementsFromSummary(
+  env: Env,
+  input: { month: string; answer: string; conversationId: string | null; messageId: string | null }
+): Promise<AgreementImport> {
+  let summaryRaw: unknown;
+  try {
+    summaryRaw = extractJsonObject(input.answer);
+  } catch {
+    return { items: [], deferred: [], error: "summary_json_invalid" };
+  }
+  const parsedSummary = meetingSummarySchema.safeParse(summaryRaw);
+  if (!parsedSummary.success) {
+    return { items: [], deferred: [], error: "summary_schema_invalid" };
+  }
+
+  const now = unixNow();
+  const statements = [];
+  const dedupeKeys: string[] = [];
+  for (const agreement of parsedSummary.data.agreements) {
+    const dueDate = agreement.due || null;
+    const dedupeKey = await sha256Hex(
+      JSON.stringify([input.month, agreement.topic, agreement.decision, agreement.owner, dueDate])
+    );
+    dedupeKeys.push(dedupeKey);
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO action_items (
+          id, month_key, topic, decision, assignee_role, due_date, check_next_month, status,
+          dedupe_key, dify_conversation_id, dify_message_id, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 'central-bot', ?, ?)
+        ON CONFLICT(dedupe_key) DO UPDATE SET
+          topic = excluded.topic,
+          decision = excluded.decision,
+          assignee_role = excluded.assignee_role,
+          due_date = excluded.due_date,
+          check_next_month = excluded.check_next_month,
+          dify_conversation_id = excluded.dify_conversation_id,
+          dify_message_id = excluded.dify_message_id,
+          updated_at = excluded.updated_at`
+      ).bind(
+        randomId("action"),
+        input.month,
+        agreement.topic,
+        agreement.decision,
+        agreement.owner,
+        dueDate,
+        agreement.check_next_month ? 1 : 0,
+        dedupeKey,
+        input.conversationId,
+        input.messageId,
+        now,
+        now
+      )
+    );
+  }
+  if (statements.length) await env.DB.batch(statements);
+
+  let items: ActionItemRow[] = [];
+  if (dedupeKeys.length) {
+    const placeholders = dedupeKeys.map(() => "?").join(", ");
+    const stored = await env.DB
+      .prepare(`SELECT * FROM action_items WHERE dedupe_key IN (${placeholders}) ORDER BY created_at ASC`)
+      .bind(...dedupeKeys)
+      .all<ActionItemRow>();
+    items = stored.results ?? [];
+  }
+
+  await insertAudit(env.DB, {
+    actorType: "central",
+    actorId: "pull-worker",
+    action: "meeting_action_items_imported",
+    targetId: input.conversationId ?? "unknown",
+    targetType: "dify_conversation",
+    metadata: {
+      month: input.month,
+      agreement_count: parsedSummary.data.agreements.length,
+      deferred_count: parsedSummary.data.deferred.length
+    }
+  });
+
+  return { items, deferred: parsedSummary.data.deferred, error: null };
+}
 
 interface DifyJobRow {
   id: string;
@@ -322,6 +378,7 @@ interface DifyJobRow {
   line_target_id: string | null;
   topic_count: number;
   result_text: string | null;
+  postprocess_json: string | null;
   error: string | null;
   attempts: number;
   created_at: number;
@@ -832,16 +889,16 @@ export function createApp() {
     return c.json({ sent: true });
   });
 
-  app.post("/v1/central/dify/chat", async (c) => {
+  app.post("/v1/central/jobs", async (c) => {
     if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
       return problem(c, 401, "valid shared-couple-bot bearer token required");
     }
-    if (!takeRateLimit("central:dify-chat", 30, 60_000)) {
-      return problem(c, 429, "too many Dify requests; slow down");
+    if (!takeRateLimit("central:jobs-enqueue", 30, 60_000)) {
+      return problem(c, 429, "too many job enqueue requests; slow down");
     }
 
     const raw = await c.req.json().catch(() => undefined);
-    const parsed = centralDifyChatInputSchema.safeParse(raw);
+    const parsed = enqueueDifyJobInputSchema.safeParse(raw);
     if (!parsed.success) {
       const detail = parsed.error.issues
         .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
@@ -849,45 +906,76 @@ export function createApp() {
       return problem(c, 400, detail || "invalid request body");
     }
 
+    const task = parsed.data.task;
+    if (task === "summarize_agreements" && !parsed.data.conversation_id) {
+      return problem(c, 400, "conversation_id is required for summarize_agreements");
+    }
+    if (task === "facilitate" && !parsed.data.query) {
+      return problem(c, 400, "query is required for facilitate");
+    }
+    const query = parsed.data.query ?? (task === "agenda" ? AGENDA_QUERY : SUMMARIZE_QUERY);
     const month = parsed.data.month ?? currentJapanMonthKey();
+
     const rows = await approvedTopicRows(c.env.DB, month);
-    const now = unixNow();
-    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, now)));
-    const result = await difyChatOrResponse(c, {
-      task: parsed.data.task,
-      month,
-      topicsJson,
-      query: parsed.data.query,
-      conversationId: parsed.data.conversation_id
-    });
-    if (result instanceof Response) return result;
+    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, unixNow())));
+    const target = await c.env.DB
+      .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
+      .first<LineTargetRow>();
+
+    const jobId = randomId("job");
+    await c.env.DB.prepare(
+      `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, conversation_id, line_target_id, topic_count, created_at)
+       VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(jobId, task, month, topicsJson, query, parsed.data.conversation_id ?? null, target?.id ?? null, rows.length, unixNow())
+      .run();
 
     await insertAudit(c.env.DB, {
       actorType: "central",
       actorId: "central-bot",
-      action: "central_dify_chat_completed",
-      targetId: result.conversationId,
-      targetType: "dify_conversation",
-      metadata: { task: parsed.data.task, month, topic_count: rows.length }
+      action: "dify_job_enqueued",
+      targetId: jobId,
+      targetType: "dify_job",
+      metadata: { task, month, topic_count: rows.length, line_target_id: target?.id ?? null }
     });
 
-    const lineNotification = await notifyActiveLineGroup(c, {
-      kind: `dify_${parsed.data.task}`,
-      text: lineChatNotificationText({ task: parsed.data.task, answer: result.answer, month, topicCount: rows.length })
-    });
+    return c.json({ job_id: jobId, status: "pending", task, month, topic_count: rows.length }, 201);
+  });
+
+  app.get("/v1/central/jobs/:id", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    if (!takeRateLimit("central:jobs-status", 120, 60_000)) {
+      return problem(c, 429, "too many job status requests; slow down");
+    }
+
+    const job = await c.env.DB.prepare("SELECT * FROM dify_jobs WHERE id = ?").bind(c.req.param("id")).first<DifyJobRow>();
+    if (!job) return problem(c, 404, "job not found");
+
+    let postprocess: unknown = null;
+    if (job.postprocess_json) {
+      try {
+        postprocess = JSON.parse(job.postprocess_json);
+      } catch {
+        postprocess = null;
+      }
+    }
 
     return c.json({
-      answer: result.answer,
-      conversation_id: result.conversationId,
-      message_id: result.messageId,
-      task: parsed.data.task,
-      month,
-      topic_count: rows.length,
-      line_notification: lineNotification,
-      privacy: {
-        sent_only_approved_topics: true,
-        includes_personal_bot_conversations: false
-      }
+      id: job.id,
+      task: job.task,
+      status: job.status,
+      month: job.month_key,
+      topic_count: job.topic_count,
+      conversation_id: job.conversation_id,
+      attempts: job.attempts,
+      created_at: job.created_at,
+      claimed_at: job.claimed_at,
+      completed_at: job.completed_at,
+      error: job.error,
+      answer: job.status === "completed" ? job.result_text : null,
+      postprocess
     });
   });
 
@@ -962,13 +1050,33 @@ export function createApp() {
       metadata: { task: job.task, month: job.month_key, attempts: job.attempts }
     });
 
+    let notificationText = lineChatNotificationText({ task: job.task, answer, month: job.month_key, topicCount: job.topic_count });
+    if (job.task === "summarize_agreements") {
+      const imported = await importAgreementsFromSummary(c.env, {
+        month: job.month_key,
+        answer,
+        conversationId: parsed.data.conversation_id ?? job.conversation_id,
+        messageId: parsed.data.message_id ?? null
+      });
+      const postprocessJson = JSON.stringify({
+        error: imported.error,
+        imported_count: imported.items.length,
+        deferred: imported.deferred,
+        action_items: imported.items.map(publicActionItem)
+      });
+      await c.env.DB.prepare("UPDATE dify_jobs SET postprocess_json = ? WHERE id = ?").bind(postprocessJson, job.id).run();
+      notificationText = imported.error
+        ? lineSummarizeFailureText()
+        : lineSummaryNotificationText({ month: job.month_key, items: imported.items, deferredCount: imported.deferred.length });
+    }
+
     let lineNotification: { sent: boolean; reason?: string } = { sent: false, reason: "no_line_target" };
     if (job.line_target_id) {
       const target = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ? AND active = 1").bind(job.line_target_id).first<LineTargetRow>();
       if (target) {
         lineNotification = await pushLineToTarget(c.env, target, {
           kind: `job_${job.task}`,
-          text: lineChatNotificationText({ task: job.task, answer, month: job.month_key, topicCount: job.topic_count })
+          text: notificationText
         });
         if (!lineNotification.sent) {
           await insertAudit(c.env.DB, {
@@ -1030,130 +1138,6 @@ export function createApp() {
     }
 
     return c.json({ ok: true, retrying: false });
-  });
-
-  app.post("/v1/central/meetings/summarize", async (c) => {
-    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
-      return problem(c, 401, "valid shared-couple-bot bearer token required");
-    }
-    if (!takeRateLimit("central:dify-summarize", 10, 60_000)) {
-      return problem(c, 429, "too many summary requests; slow down");
-    }
-
-    const raw = await c.req.json().catch(() => undefined);
-    const parsedInput = summarizeMeetingInputSchema.safeParse(raw);
-    if (!parsedInput.success) {
-      const detail = parsedInput.error.issues
-        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-        .join("; ");
-      return problem(c, 400, detail || "invalid request body");
-    }
-
-    const month = parsedInput.data.month ?? currentJapanMonthKey();
-    const rows = await approvedTopicRows(c.env.DB, month);
-    const now = unixNow();
-    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, now)));
-    const result = await difyChatOrResponse(c, {
-      task: "summarize_agreements",
-      month,
-      topicsJson,
-      conversationId: parsedInput.data.conversation_id,
-      query:
-        "これまでの会話内容から、合意事項と保留事項を抽出してください。必ず指定されたJSONオブジェクトだけを返し、Markdownコードフェンスや説明文は付けないでください。ownerはwife/husband/bothのいずれかにしてください。"
-    });
-    if (result instanceof Response) return result;
-
-    let summaryRaw: unknown;
-    try {
-      summaryRaw = extractJsonObject(result.answer);
-    } catch {
-      return problem(c, 502, "Dify summary response was not valid JSON");
-    }
-    const parsedSummary = meetingSummarySchema.safeParse(summaryRaw);
-    if (!parsedSummary.success) {
-      return problem(c, 502, "Dify summary JSON did not match the expected agreement schema");
-    }
-
-    const statements = [];
-    const dedupeKeys: string[] = [];
-    for (const agreement of parsedSummary.data.agreements) {
-      const dueDate = agreement.due || null;
-      const dedupeKey = await sha256Hex(
-        JSON.stringify([month, agreement.topic, agreement.decision, agreement.owner, dueDate])
-      );
-      dedupeKeys.push(dedupeKey);
-      statements.push(
-        c.env.DB
-          .prepare(
-            `INSERT INTO action_items (
-              id, month_key, topic, decision, assignee_role, due_date, check_next_month, status,
-              dedupe_key, dify_conversation_id, dify_message_id, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 'central-bot', ?, ?)
-            ON CONFLICT(dedupe_key) DO UPDATE SET
-              topic = excluded.topic,
-              decision = excluded.decision,
-              assignee_role = excluded.assignee_role,
-              due_date = excluded.due_date,
-              check_next_month = excluded.check_next_month,
-              dify_conversation_id = excluded.dify_conversation_id,
-              dify_message_id = excluded.dify_message_id,
-              updated_at = excluded.updated_at`
-          )
-          .bind(
-            randomId("action"),
-            month,
-            agreement.topic,
-            agreement.decision,
-            agreement.owner,
-            dueDate,
-            agreement.check_next_month ? 1 : 0,
-            dedupeKey,
-            result.conversationId,
-            result.messageId,
-            now,
-            now
-          )
-      );
-    }
-    if (statements.length) await c.env.DB.batch(statements);
-
-    await insertAudit(c.env.DB, {
-      actorType: "central",
-      actorId: "central-bot",
-      action: "meeting_action_items_imported",
-      targetId: result.conversationId,
-      targetType: "dify_conversation",
-      metadata: {
-        month,
-        agreement_count: parsedSummary.data.agreements.length,
-        deferred_count: parsedSummary.data.deferred.length
-      }
-    });
-
-    let items: ActionItemRow[] = [];
-    if (dedupeKeys.length) {
-      const placeholders = dedupeKeys.map(() => "?").join(", ");
-      const stored = await c.env.DB
-        .prepare(`SELECT * FROM action_items WHERE dedupe_key IN (${placeholders}) ORDER BY created_at ASC`)
-        .bind(...dedupeKeys)
-        .all<ActionItemRow>();
-      items = stored.results ?? [];
-    }
-
-    const lineNotification = await notifyActiveLineGroup(c, {
-      kind: "meeting_summary",
-      text: lineSummaryNotificationText({ month, items, deferredCount: parsedSummary.data.deferred.length })
-    });
-
-    return c.json({
-      month,
-      conversation_id: result.conversationId,
-      message_id: result.messageId,
-      action_items: items.map(publicActionItem),
-      deferred: parsedSummary.data.deferred,
-      imported_count: items.length,
-      line_notification: lineNotification
-    });
   });
 
   app.get("/v1/action-items", async (c) => {
