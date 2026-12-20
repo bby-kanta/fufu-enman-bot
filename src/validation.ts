@@ -27,6 +27,19 @@ export const centralDifyChatInputSchema = z
   })
   .strict();
 
+export const completeDifyJobInputSchema = z
+  .object({
+    answer: boundedText(20000),
+    conversation_id: z.string().trim().min(1).max(128).optional()
+  })
+  .strict();
+
+export const failDifyJobInputSchema = z
+  .object({
+    error: boundedText(500)
+  })
+  .strict();
+
 export const summarizeMeetingInputSchema = z
   .object({
     conversation_id: z.string().trim().min(1).max(128),

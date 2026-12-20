@@ -99,6 +99,7 @@ describe("share topic API", () => {
   beforeEach(async () => {
     await testEnv.DB.batch([
       testEnv.DB.prepare("DELETE FROM audit_logs"),
+      testEnv.DB.prepare("DELETE FROM dify_jobs"),
       testEnv.DB.prepare("DELETE FROM line_command_events"),
       testEnv.DB.prepare("DELETE FROM line_targets"),
       testEnv.DB.prepare("DELETE FROM action_items"),

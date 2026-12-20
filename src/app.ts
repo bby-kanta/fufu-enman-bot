@@ -11,7 +11,7 @@ import {
   type AuthUser,
   type ShareTopicRow
 } from "./db.js";
-import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject } from "./dify.js";
+import { callDifyChat, DifyApiError, DifyNotConfiguredError, extractJsonObject, stripThinkTags } from "./dify.js";
 import {
   extractAgendaCommandEvents,
   extractGroupTarget,
@@ -28,6 +28,8 @@ import { clientIp, takeRateLimit } from "./ratelimit.js";
 import { currentJapanMonthKey, unixNow } from "./time.js";
 import {
   centralDifyChatInputSchema,
+  completeDifyJobInputSchema,
+  failDifyJobInputSchema,
   meetingSummarySchema,
   monthQuerySchema,
   shareTopicInputSchema,
@@ -305,82 +307,49 @@ function lineAgendaFailureText(): string {
 アジェンダを生成できませんでした。時間をおいて、もう一度 /agenda を送ってください。繰り返し失敗する場合は管理者に確認してください。`);
 }
 
-function lineAgendaErrorReason(error: unknown): string {
-  if (error instanceof DifyNotConfiguredError) return "dify_not_configured";
-  if (error instanceof DifyApiError) return `dify_api_http_${error.status}`;
-  if (error instanceof LineApiError) return `line_api_http_${error.status}`;
-  if (error instanceof Error && error.name === "AbortError") return "dify_timeout";
-  return "line_agenda_command_error";
+const AGENDA_QUERY = "承認済み共有議題から、今月の夫婦ミーティングアジェンダを作成してください。共有されていない情報は使わないでください。";
+const JOB_CLAIM_TIMEOUT_SECONDS = 15 * 60;
+const JOB_MAX_ATTEMPTS = 3;
+
+interface DifyJobRow {
+  id: string;
+  task: "agenda" | "facilitate" | "summarize_agreements";
+  month_key: string;
+  status: "pending" | "claimed" | "completed" | "failed";
+  topics_json: string;
+  query: string;
+  conversation_id: string | null;
+  line_target_id: string | null;
+  topic_count: number;
+  result_text: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: number;
+  claimed_at: number | null;
+  completed_at: number | null;
 }
 
-async function processLineAgendaCommand(env: Env, target: LineTargetRow): Promise<void> {
+async function enqueueLineAgendaJob(env: Env, target: LineTargetRow): Promise<string> {
   const month = currentJapanMonthKey();
-  try {
-    await insertAudit(env.DB, {
-      actorType: "system",
-      actorId: "line-agenda-command",
-      action: "line_agenda_command_started",
-      targetId: target.id,
-      targetType: "line_target",
-      metadata: { month }
-    });
-
-    const rows = await approvedTopicRows(env.DB, month);
-    const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, unixNow())));
-    const result = await callDifyChat({
-      apiKey: env.DIFY_API_KEY,
-      baseUrl: env.DIFY_API_BASE_URL,
-      task: "agenda",
-      month,
-      topicsJson,
-      query: "承認済み共有議題から、今月の夫婦ミーティングアジェンダを作成してください。共有されていない情報は使わないでください。"
-    });
-
-    await insertAudit(env.DB, {
-      actorType: "system",
-      actorId: "line-agenda-command",
-      action: "line_agenda_dify_completed",
-      targetId: result.conversationId,
-      targetType: "dify_conversation",
-      metadata: { month, topic_count: rows.length }
-    });
-
-    const notification = await pushLineToTarget(env, target, {
-      kind: "line_command_agenda",
-      text: lineChatNotificationText({ task: "agenda", answer: result.answer, month, topicCount: rows.length })
-    });
-    if (!notification.sent) {
-      await insertAudit(env.DB, {
-        actorType: "system",
-        actorId: "line-agenda-command",
-        action: "line_agenda_command_failed",
-        targetId: target.id,
-        targetType: "line_target",
-        metadata: { month, reason: notification.reason ?? "line_push_failed" }
-      });
-      return;
-    }
-
-    await insertAudit(env.DB, {
-      actorType: "system",
-      actorId: "line-agenda-command",
-      action: "line_agenda_command_completed",
-      targetId: target.id,
-      targetType: "line_target",
-      metadata: { month, topic_count: rows.length }
-    });
-  } catch (error) {
-    const reason = lineAgendaErrorReason(error);
-    await insertAudit(env.DB, {
-      actorType: "system",
-      actorId: "line-agenda-command",
-      action: "line_agenda_command_failed",
-      targetId: target.id,
-      targetType: "line_target",
-      metadata: { month, reason }
-    }).catch(() => undefined);
-    await pushLineToTarget(env, target, { kind: "line_command_agenda_error", text: lineAgendaFailureText() }).catch(() => undefined);
-  }
+  const rows = await approvedTopicRows(env.DB, month);
+  const topicsJson = JSON.stringify(rows.map((row) => centralTopic(row, unixNow())));
+  const jobId = randomId("job");
+  const now = unixNow();
+  await env.DB.prepare(
+    `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, line_target_id, topic_count, created_at)
+     VALUES (?, 'agenda', ?, 'pending', ?, ?, ?, ?, ?)`
+  )
+    .bind(jobId, month, topicsJson, AGENDA_QUERY, target.id, rows.length, now)
+    .run();
+  await insertAudit(env.DB, {
+    actorType: "system",
+    actorId: "line-agenda-command",
+    action: "line_agenda_job_enqueued",
+    targetId: jobId,
+    targetType: "dify_job",
+    metadata: { month, topic_count: rows.length, line_target_id: target.id }
+  });
+  return jobId;
 }
 
 function ownerLabel(owner: ActionItemRow["assignee_role"]): string {
@@ -511,7 +480,6 @@ export function createApp() {
     }
 
     let acceptedAgendaCommands = 0;
-    const fallbackCommandTasks: Promise<void>[] = [];
     for (const command of agendaCommands) {
       const target = await c.env.DB
         .prepare("SELECT * FROM line_targets WHERE target_id = ? AND target_type = 'group'")
@@ -538,15 +506,9 @@ export function createApp() {
         continue;
       }
 
-      const task = processLineAgendaCommand(c.env, target);
-      try {
-        c.executionCtx.waitUntil(task);
-      } catch {
-        fallbackCommandTasks.push(task);
-      }
+      await enqueueLineAgendaJob(c.env, target);
       acceptedAgendaCommands += 1;
     }
-    if (fallbackCommandTasks.length) await Promise.all(fallbackCommandTasks);
 
     return c.json({
       ok: true,
@@ -927,6 +889,147 @@ export function createApp() {
         includes_personal_bot_conversations: false
       }
     });
+  });
+
+  app.post("/v1/central/jobs/claim", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    if (!takeRateLimit("central:jobs-claim", 240, 60_000)) {
+      return problem(c, 429, "too many job claims; slow down");
+    }
+
+    const now = unixNow();
+    const staleBefore = now - JOB_CLAIM_TIMEOUT_SECONDS;
+    const candidate = await c.env.DB
+      .prepare(
+        `SELECT * FROM dify_jobs
+         WHERE status = 'pending' OR (status = 'claimed' AND claimed_at < ?)
+         ORDER BY created_at ASC LIMIT 1`
+      )
+      .bind(staleBefore)
+      .first<DifyJobRow>();
+    if (!candidate) return c.json({ job: null });
+
+    const claimed = await c.env.DB
+      .prepare(
+        `UPDATE dify_jobs SET status = 'claimed', claimed_at = ?, attempts = attempts + 1
+         WHERE id = ? AND (status = 'pending' OR (status = 'claimed' AND claimed_at < ?))`
+      )
+      .bind(now, candidate.id, staleBefore)
+      .run();
+    if ((claimed.meta?.changes ?? 0) === 0) return c.json({ job: null });
+
+    return c.json({
+      job: {
+        id: candidate.id,
+        task: candidate.task,
+        month: candidate.month_key,
+        topics_json: candidate.topics_json,
+        query: candidate.query,
+        conversation_id: candidate.conversation_id,
+        attempts: candidate.attempts + 1
+      }
+    });
+  });
+
+  app.post("/v1/central/jobs/:id/complete", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = completeDifyJobInputSchema.safeParse(raw);
+    if (!parsed.success) return problem(c, 400, "invalid request body");
+
+    const job = await c.env.DB.prepare("SELECT * FROM dify_jobs WHERE id = ?").bind(c.req.param("id")).first<DifyJobRow>();
+    if (!job) return problem(c, 404, "job not found");
+    if (job.status !== "claimed") return problem(c, 409, "job is not in claimed state");
+
+    const answer = stripThinkTags(parsed.data.answer);
+    if (!answer) return problem(c, 400, "answer was empty after removing think blocks");
+    const now = unixNow();
+    await c.env.DB
+      .prepare("UPDATE dify_jobs SET status = 'completed', result_text = ?, conversation_id = COALESCE(?, conversation_id), completed_at = ? WHERE id = ?")
+      .bind(answer, parsed.data.conversation_id ?? null, now, job.id)
+      .run();
+
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "pull-worker",
+      action: "dify_job_completed",
+      targetId: job.id,
+      targetType: "dify_job",
+      metadata: { task: job.task, month: job.month_key, attempts: job.attempts }
+    });
+
+    let lineNotification: { sent: boolean; reason?: string } = { sent: false, reason: "no_line_target" };
+    if (job.line_target_id) {
+      const target = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ? AND active = 1").bind(job.line_target_id).first<LineTargetRow>();
+      if (target) {
+        lineNotification = await pushLineToTarget(c.env, target, {
+          kind: `job_${job.task}`,
+          text: lineChatNotificationText({ task: job.task, answer, month: job.month_key, topicCount: job.topic_count })
+        });
+        if (!lineNotification.sent) {
+          await insertAudit(c.env.DB, {
+            actorType: "central",
+            actorId: "pull-worker",
+            action: "dify_job_line_notify_failed",
+            targetId: job.id,
+            targetType: "dify_job",
+            metadata: { reason: lineNotification.reason ?? "line_push_failed" }
+          });
+        }
+      }
+    }
+
+    return c.json({ ok: true, line_notification: lineNotification });
+  });
+
+  app.post("/v1/central/jobs/:id/fail", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = failDifyJobInputSchema.safeParse(raw);
+    if (!parsed.success) return problem(c, 400, "invalid request body");
+
+    const job = await c.env.DB.prepare("SELECT * FROM dify_jobs WHERE id = ?").bind(c.req.param("id")).first<DifyJobRow>();
+    if (!job) return problem(c, 404, "job not found");
+    if (job.status !== "claimed") return problem(c, 409, "job is not in claimed state");
+
+    const retryable = job.attempts < JOB_MAX_ATTEMPTS;
+    if (retryable) {
+      await c.env.DB.prepare("UPDATE dify_jobs SET status = 'pending', claimed_at = NULL, error = ? WHERE id = ?").bind(parsed.data.error, job.id).run();
+      await insertAudit(c.env.DB, {
+        actorType: "central",
+        actorId: "pull-worker",
+        action: "dify_job_retry_scheduled",
+        targetId: job.id,
+        targetType: "dify_job",
+        metadata: { task: job.task, attempts: job.attempts }
+      });
+      return c.json({ ok: true, retrying: true });
+    }
+
+    await c.env.DB.prepare("UPDATE dify_jobs SET status = 'failed', error = ?, completed_at = ? WHERE id = ?").bind(parsed.data.error, unixNow(), job.id).run();
+    await insertAudit(c.env.DB, {
+      actorType: "central",
+      actorId: "pull-worker",
+      action: "dify_job_failed",
+      targetId: job.id,
+      targetType: "dify_job",
+      metadata: { task: job.task, attempts: job.attempts }
+    });
+
+    if (job.line_target_id) {
+      const target = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ? AND active = 1").bind(job.line_target_id).first<LineTargetRow>();
+      if (target) {
+        await pushLineToTarget(c.env, target, { kind: "job_failure", text: lineAgendaFailureText() }).catch(() => undefined);
+      }
+    }
+
+    return c.json({ ok: true, retrying: false });
   });
 
   app.post("/v1/central/meetings/summarize", async (c) => {

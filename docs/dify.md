@@ -135,6 +135,23 @@ difyctl login --server http://localhost:8080 --insecure
 2. Dify CloudでAPI keyを再作成し`npx wrangler secret put DIFY_API_KEY`で更新（セルフホスト用キーで上書き済みのため）
 3. `npm run deploy`
 
+### ジョブキューとpull worker
+
+`/agenda`は同期実行ではなく、D1の`dify_jobs`テーブルにenqueueされます。Mac上のpull worker（Go製、`cmd/pull-worker`）が30秒ごとに中央APIをポーリングし、pending jobをclaimしてローカルDifyで実行、結果を中央APIへ返します。LINEへの投稿はWorkers側で行います。
+
+- Macがスリープ中でもjobは失われず、起きたときに処理される
+- pull型なのでTailscale Funnelでの公開は不要になった（後述のとおり段階的に縮小可能）
+- claimから15分経っても完了しないjobは再claimされる。失敗は3回までリトライし、超えたらfailedになってLINEへ失敗通知が出る
+- 設定は`~/.config/fufu-enman/puller.env`（chmod 600）。バイナリは`~/.local/bin/fufu-puller`
+- 起動は`~/Library/LaunchAgents/local.fufu-puller.plist`
+
+ビルドと再インストール:
+
+```bash
+go build -o ~/.local/bin/fufu-puller ./cmd/pull-worker
+launchctl kickstart -k gui/$(id -u)/local.fufu-puller
+```
+
 ### 運用上の制約
 
 - Macが再起動するとログイン画面で止まる。ログインしないとDocker・Ollama・Tailscaleが上がらないので、再起動後は1回ログインが必要
