@@ -9,7 +9,7 @@ Dify夫婦共有Botは、Difyコンソールの手編集ではなく、**Git管�
 | Difyアプリ構造 | `dify/shared-couple-agent.template.yml` | advanced-chatのDSLテンプレート |
 | 夫婦共有Botの人格・禁止事項 | `prompts/shared-couple-agent.md` | build時にDSLへ埋め込む |
 | 生成済みDSL | `dist/dify/shared-couple-agent.yml` | 生成物。Gitには入れない |
-| 作成・import・publish | `scripts/bootstrap-dify.mjs` | difyctlを使った冪等なbootstrap |
+| 作成・import・publish | `fufu dify bootstrap` | difyctlを使った冪等なbootstrap |
 
 ## 前提
 
@@ -23,7 +23,7 @@ difyctl login --cloud
 ## 実行
 
 ```bash
-npm run bootstrap:dify
+fufu dify bootstrap
 ```
 
 bootstrapが行うこと:
@@ -62,7 +62,7 @@ Difyの会話継続時も、現行のchatflowでは`task`・`month`・`topics_js
 既定では、公開Webappは無効です。DifyのWebapp URLを一時的に使いたい場合だけ、環境変数で有効化できます。
 
 ```bash
-DIFY_WEBAPP_ENABLED=true npm run bootstrap:dify
+DIFY_WEBAPP_ENABLED=true fufu dify bootstrap
 ```
 
 通常は無効のままにし、将来のLINE/専用UI経由に寄せます。
@@ -76,9 +76,9 @@ Dify Cloud server 1.20時点では、difyctlの公開カタログにService API 
 3. キーをコピー
 4. Workers secret `DIFY_API_KEY`へ登録
 
-キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。`wrangler.jsonc`では`DIFY_API_KEY`をrequired secretとして宣言しているため、登録後に`npm run bootstrap`で存在確認できます。
+キーはGitにもチャットにも貼りません。Workersへの登録は`npx wrangler secret put DIFY_API_KEY`で行います。`wrangler.jsonc`では`DIFY_API_KEY`をrequired secretとして宣言しているため、登録後に`fufu cloudflare bootstrap`で存在確認できます。
 
-将来difyctlがAPI key管理に対応したら、`scripts/bootstrap-dify.mjs`へ追加します。
+将来difyctlがAPI key管理に対応したら、`fufu dify bootstrap`（`local/internal/cli/dify_bootstrap.go`）へ追加します。
 
 ## セルフホスト構成（現在の本番）
 
@@ -109,7 +109,7 @@ Ollama (brew services、0.0.0.0:11434で待受け)
 ### セルフホスト側のDSLビルド
 
 ```bash
-node scripts/build-dify-dsl.mjs \
+fufu dify build-dsl \
   --provider langgenius/ollama/ollama \
   --model swallow-qwen3:8b \
   --out dist/dify/shared-couple-agent.selfhost.yml
@@ -133,11 +133,11 @@ difyctl login --server http://localhost:8080 --insecure
 
 1. `wrangler.jsonc`の`DIFY_API_BASE_URL`を`https://api.dify.ai/v1`へ戻す
 2. Dify CloudでAPI keyを再作成し`npx wrangler secret put DIFY_API_KEY`で更新（セルフホスト用キーで上書き済みのため）
-3. `npm run deploy`
+3. `cd cloudflare && npm run deploy`
 
 ### ジョブキューとpull worker
 
-`/agenda`は同期実行ではなく、D1の`dify_jobs`テーブルにenqueueされます。Mac上のpull worker（Go製、`cmd/pull-worker`）が30秒ごとに中央APIをポーリングし、pending jobをclaimしてローカルDifyで実行、結果を中央APIへ返します。LINEへの投稿はWorkers側で行います。
+`/agenda`は同期実行ではなく、D1の`dify_jobs`テーブルにenqueueされます。Mac上のpull worker（Go製、`local/cmd/pull-worker`）が30秒ごとに中央APIをポーリングし、pending jobをclaimしてローカルDifyで実行、結果を中央APIへ返します。LINEへの投稿はWorkers側で行います。
 
 - Macがスリープ中でもjobは失われず、起きたときに処理される
 - pull型なのでTailscale Funnelでの公開は不要になった（後述のとおり段階的に縮小可能）
@@ -148,7 +148,7 @@ difyctl login --server http://localhost:8080 --insecure
 ビルドと再インストール:
 
 ```bash
-go build -o ~/.local/bin/fufu-puller ./cmd/pull-worker
+cd local && go build -o ~/.local/bin/fufu-puller ./cmd/pull-worker
 launchctl kickstart -k gui/$(id -u)/local.fufu-puller
 ```
 

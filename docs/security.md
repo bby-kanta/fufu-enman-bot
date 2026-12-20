@@ -123,7 +123,7 @@ LINE通知では、Dify夫婦共有Botの回答やミーティング要約がLIN
 - LINE送信はcentral API成功後の副次処理とし、失敗しても個人データやTODO保存を巻き戻さない
 - LINE channel secret/access tokenはMuseへ渡さない
 
-誤ってテスト用/家族用グループをactiveにした場合は、すぐ `npm run line:admin -- deactivate --id ...` で無効化し、必要ならLINE Developersでチャネルアクセストークンを再発行してください。
+誤ってテスト用/家族用グループをactiveにした場合は、すぐ `fufu line deactivate --id ...` で無効化し、必要ならLINE Developersでチャネルアクセストークンを再発行してください。
 
 ## 9. 秘密情報の保管
 

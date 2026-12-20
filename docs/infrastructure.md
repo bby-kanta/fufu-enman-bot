@@ -6,18 +6,18 @@
 
 | 対象 | source of truth | 備考 |
 |---|---|---|
-| Worker本体 | `src/` | TypeScriptコード |
-| Worker名・アカウント・公開設定 | `wrangler.jsonc` | `name`, `account_id`, `workers_dev`, `preview_urls` |
-| 互換性設定 | `wrangler.jsonc` | `compatibility_date`, `compatibility_flags` |
-| 公開URL | `wrangler.jsonc` | `vars.PUBLIC_URL`。OpenAPIと承認URLに使う |
-| D1バインディング | `wrangler.jsonc` | `d1_databases` |
-| DBスキーマ | `migrations/` | SQLマイグレーション |
-| 必要なsecret名 | `wrangler.jsonc` | `secrets.required`。値は置かない |
-| デプロイ・初期化手順 | `scripts/bootstrap-cloudflare.mjs` | 冪等なbootstrap |
-| DifyアプリDSL | `dify/shared-couple-agent.template.yml` + `prompts/shared-couple-agent.md` | `npm run bootstrap:dify`でimport/publish。詳細は`docs/dify.md` |
-| LINE通知のtarget管理 | D1 `line_targets` + `scripts/line-admin.mjs` | Webhookで検出し、central管理者が明示的にactive化。詳細は`docs/line.md` |
-| 公開API確認 | `scripts/smoke-remote.mjs` | health/OpenAPI/llms.txt/任意token確認 |
-| connector token発行・失効 | `scripts/create-connector-token.mjs` / `scripts/revoke-connector-token.mjs` | 運用データなのでIaCには直接書かない |
+| Worker本体 | `cloudflare/src/` | TypeScriptコード |
+| Worker名・アカウント・公開設定 | `cloudflare/wrangler.jsonc` | `name`, `account_id`, `workers_dev`, `preview_urls` |
+| 互換性設定 | `cloudflare/wrangler.jsonc` | `compatibility_date`, `compatibility_flags` |
+| 公開URL | `cloudflare/wrangler.jsonc` | `vars.PUBLIC_URL`。OpenAPIと承認URLに使う |
+| D1バインディング | `cloudflare/wrangler.jsonc` | `d1_databases` |
+| DBスキーマ | `cloudflare/migrations/` | SQLマイグレーション |
+| 必要なsecret名 | `cloudflare/wrangler.jsonc` | `secrets.required`。値は置かない |
+| デプロイ・初期化手順 | `fufu cloudflare bootstrap`（Go: `local/internal/cli`） | 冪等なbootstrap |
+| DifyアプリDSL | `dify/shared-couple-agent.template.yml` + `prompts/shared-couple-agent.md` | `fufu dify bootstrap`でimport/publish。詳細は`docs/dify.md` |
+| LINE通知のtarget管理 | D1 `line_targets` + `fufu line` | Webhookで検出し、central管理者が明示的にactive化。詳細は`docs/line.md` |
+| 公開API確認 | `fufu smoke` | health/OpenAPI/llms.txt/任意token確認 |
+| connector token発行・失効 | `fufu token create` / `fufu token revoke` | 運用データなのでIaCには直接書かない |
 
 ## 2. ダッシュボードでしか扱わないもの
 
@@ -28,7 +28,7 @@
 | MuseのSecure Credentials Store | Cloudflare外のサービス |
 | Dify/LINE/Googleの登録・OAuth同意 | 各外部サービス側の初期設定 |
 
-これら以外のWorker設定をダッシュボードで手変更しないでください。手変更した場合は、`wrangler.jsonc` に反映してから `npm run bootstrap` で再デプロイします。
+これら以外のWorker設定をダッシュボードで手変更しないでください。手変更した場合は、`wrangler.jsonc` に反映してから `fufu cloudflare bootstrap` で再デプロイします。
 
 ## 3. 初期構築・再構築
 
@@ -42,7 +42,7 @@ npx wrangler login
 workers.devで始める場合は、初回だけCloudflareダッシュボードでアカウントのworkers.devサブドメインを登録してください。登録後は次を実行します。
 
 ```bash
-npm run bootstrap
+fufu cloudflare bootstrap
 ```
 
 bootstrapが行うこと:
@@ -65,29 +65,31 @@ bootstrapが行うこと:
 コードや `wrangler.jsonc` を変更した後:
 
 ```bash
+cd cloudflare
 npm run typecheck
 npm test
-npm run bootstrap
+cd ..
+fufu cloudflare bootstrap
 ```
 
-デプロイだけなら `npm run deploy` でも構いませんが、環境差分の確認も含めて `npm run bootstrap` を使う方が安全です。
+デプロイだけなら `cd cloudflare && npm run deploy` でも構いませんが、環境差分の確認も含めて `fufu cloudflare bootstrap` を使う方が安全です。
 
 公開APIだけ確認したい場合:
 
 ```bash
-npm run smoke:remote
+fufu smoke
 ```
 
 任意でトークン確認もできます。トークンはコマンド履歴に残したくない場合、シェル変数へ読み込んでから実行してください。
 
 ```bash
-WIFE_CONNECTOR_TOKEN=... HUSBAND_CONNECTOR_TOKEN=... npm run smoke:remote
+WIFE_CONNECTOR_TOKEN=... HUSBAND_CONNECTOR_TOKEN=... fufu smoke
 ```
 
 夫婦共有Bot確認も任意です。
 
 ```bash
-CENTRAL_API_KEY=... npm run smoke:remote
+CENTRAL_API_KEY=... fufu smoke
 ```
 
 ## 5. secretの扱い
@@ -119,15 +121,15 @@ Gitに入れてはいけないもの:
 発行:
 
 ```bash
-npm run token:create -- --role wife --name 妻 --remote
-npm run token:create -- --role husband --name 夫 --remote
+fufu token create --role wife --name 妻 --remote
+fufu token create --role husband --name 夫 --remote
 ```
 
 失効:
 
 ```bash
-npm run token:revoke -- --role wife --remote
-npm run token:revoke -- --role husband --remote
+fufu token revoke --role wife --remote
+fufu token revoke --role husband --remote
 ```
 
 平文トークンは発行時だけ表示し、Muse Secure Credentials Storeにだけ保存します。

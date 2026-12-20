@@ -5,14 +5,17 @@
 初回だけ次を実行してください。
 
 ```bash
+cd cloudflare
 npm install
 npx wrangler login
 ```
 
+`npm`/`npx` コマンドはすべて `cloudflare/` ディレクトリで実行します。`fufu` コマンドはリポジトリ内ならどこからでも実行できます。
+
 workers.devを使う場合は、Cloudflareダッシュボードでアカウントのworkers.devサブドメインを一度だけ登録してください。その後は次の1コマンドで、D1確認/作成、マイグレーション、secret確認、デプロイ、smoke testまで実行できます。
 
 ```bash
-npm run bootstrap
+fufu cloudflare bootstrap
 ```
 
 source of truthの考え方とsecret/connector tokenの境界は `docs/infrastructure.md` を参照してください。以下の手順は、bootstrapの内訳や手動で確認したい場合の参考です。
@@ -48,7 +51,7 @@ npm run db:create
 
 ## 4. 夫婦共有Bot用トークンをsecretへ登録
 
-通常は `npm run bootstrap` に任せてください。`CENTRAL_API_KEY` がなければ乱数を生成し、平文を表示せずWorkers secretへ登録します。
+通常は `fufu cloudflare bootstrap` に任せてください。`CENTRAL_API_KEY` がなければ乱数を生成し、平文を表示せずWorkers secretへ登録します。
 
 手動で行う場合は注意点があります。Workerが未作成の初回deploy前には `wrangler secret put` を使えません。この場合は `wrangler deploy --secrets-file <一時ファイル>` でsecretを同時登録します。bootstrapはこの初回deploy問題を、権限600の一時JSONファイルを作り、deploy後に削除する方式で処理します。
 
@@ -100,8 +103,8 @@ npm run deploy
 ## 7. 妻・夫それぞれのconnector tokenを発行
 
 ```bash
-npm run token:create -- --role wife --name 妻 --remote
-npm run token:create -- --role husband --name 夫 --remote
+fufu token create --role wife --name 妻 --remote
+fufu token create --role husband --name 夫 --remote
 ```
 
 それぞれ一度だけ平文トークンが表示されます。
@@ -113,8 +116,8 @@ npm run token:create -- --role husband --name 夫 --remote
 紛失した場合は新しいトークンを発行し、古いトークンを無効化します。
 
 ```bash
-npm run token:revoke -- --role wife --remote
-npm run token:revoke -- --role husband --remote
+fufu token revoke --role wife --remote
+fufu token revoke --role husband --remote
 ```
 
 ## 8. デプロイ確認
@@ -138,9 +141,12 @@ curl https://api.example.com/v1/central/shared-topics \
 ## 9. ローカル開発
 
 ```bash
+cd cloudflare
 cp .dev.vars.example .dev.vars
-npm run seed:local
 npm run dev
+
+# 別ターミナルで:
+fufu seed-local
 ```
 
 ## 10. 2026-12-11時点のPoC状態

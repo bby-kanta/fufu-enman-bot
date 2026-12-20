@@ -51,14 +51,14 @@ npx wrangler secret put LINE_CHANNEL_SECRET
 npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
 ```
 
-ローカル開発で使う場合だけ `.dev.vars` に入れます。`.dev.vars` はGit管理対象外です。
+ローカル開発で使う場合だけ `.dev.vars` に入れます。`cloudflare/.dev.vars` はGit管理対象外です。
 
 ### 3.3 デプロイとマイグレーション
 
 ```bash
 npm run typecheck
 npm test
-npm run bootstrap
+fufu cloudflare bootstrap
 ```
 
 `0003_line_targets.sql` により、LINEグループ検出用の `line_targets` テーブルが追加されます。
@@ -86,34 +86,34 @@ Botが参加したイベントまたはグループ内メッセージがWebhook�
 ### 3.6 対象グループを有効化
 
 ```bash
-npm run line:admin -- list
+fufu line list
 ```
 
 グループが1件だけなら、そのまま有効化できます。
 
 ```bash
-npm run line:admin -- activate
+fufu line activate
 ```
 
 複数ある場合はlistの内部IDを指定します。
 
 ```bash
-npm run line:admin -- activate --id linetarget_...
+fufu line activate --id linetarget_...
 ```
 
 テスト投稿:
 
 ```bash
-npm run line:admin -- test
+fufu line test
 ```
 
 無効化:
 
 ```bash
-npm run line:admin -- deactivate --id linetarget_...
+fufu line deactivate --id linetarget_...
 ```
 
-`line-admin.mjs` は `.dev.vars` または環境変数の `CENTRAL_API_KEY` を使います。central keyやLINE secretは表示しません。target IDも先頭/末尾だけのマスク表示にします。
+`fufu line` は `cloudflare/.dev.vars` または環境変数の `CENTRAL_API_KEY` を使います。central keyやLINE secretは表示しません。target IDも先頭/末尾だけのマスク表示にします。
 
 ## 4. 日常の使い方
 
@@ -132,28 +132,28 @@ active化済みの夫婦グループで次を送ります。
 対象月や追加指示を変えたい場合は、これまでどおりcentral API経由で実行できます。基本形:
 
 ```bash
-npm run meeting:admin -- agenda
+fufu meeting agenda
 ```
 
 対象月や追加指示を変える場合:
 
 ```bash
-npm run meeting:admin -- agenda --month 2026-05 --query "今月の議題を優先度順に整理してください"
+fufu meeting agenda --month 2026-05 --query "今月の議題を優先度順に整理してください"
 ```
 
 返ってきた `conversation_id` を使って会話を継続できます。現時点ではLINEから返信するのではなく、運営者側でcentral APIを叩く形です。
 
 ```bash
-npm run meeting:admin -- chat --task facilitate --conversation-id <conversation_id> --query "夫婦で話し合ったので、次の論点を整理してください"
+fufu meeting chat --task facilitate --conversation-id <conversation_id> --query "夫婦で話し合ったので、次の論点を整理してください"
 ```
 
 合意事項/TODOへ保存し、LINEへまとめを投稿するには:
 
 ```bash
-npm run meeting:admin -- summarize --conversation-id <conversation_id>
+fufu meeting summarize --conversation-id <conversation_id>
 ```
 
-`meeting:admin` も `.dev.vars` または環境変数の `CENTRAL_API_KEY` を使います。central keyは表示しません。
+`fufu meeting` も `cloudflare/.dev.vars` または環境変数の `CENTRAL_API_KEY` を使います。central keyは表示しません。
 
 ## 5. 通知内容とプライバシー
 
@@ -181,7 +181,7 @@ Botがグループから退出したイベントを受け取った場合、そ�
 
 ## 6. トラブルシューティング
 
-### `npm run line:admin -- list` で何も出ない
+### `fufu line list` で何も出ない
 
 - Webhook URLが `/line/webhook` になっているか
 - LINE DevelopersでWebhook利用が有効か
@@ -191,7 +191,7 @@ Botがグループから退出したイベントを受け取った場合、そ�
 
 ### `/agenda` を送っても投稿されない
 
-- 対象グループが `npm run line:admin -- list` で `[active]` になっているか
+- 対象グループが `fufu line list` で `[active]` になっているか
 - コマンドが余計な文章なしの `/agenda` になっているか
 - 5分間に3件を超えて送っていないか
 - Workers logsや監査ログに `line_agenda_command_failed` がないか
@@ -206,8 +206,8 @@ Botがグループから退出したイベントを受け取った場合、そ�
 グループは検出済みでもactive化されていません。
 
 ```bash
-npm run line:admin -- list
-npm run line:admin -- activate --id linetarget_...
+fufu line list
+fufu line activate --id linetarget_...
 ```
 
 ### LINE API 401/403

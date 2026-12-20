@@ -55,13 +55,16 @@
 ## ローカル開発
 
 ```bash
+cd cloudflare
 npm install
 cp .dev.vars.example .dev.vars
-npm run seed:local
 npm run dev
+
+# 別ターミナルで（リポジトリ内ならどこでも可）:
+fufu seed-local
 ```
 
-ローカルトークン（`npm run seed:local` の出力にも表示されます）:
+ローカルトークン（`fufu seed-local` の出力にも表示されます）:
 
 - 妻: `feb_dev_wife_token`
 - 夫: `feb_dev_husband_token`
@@ -102,18 +105,19 @@ Cloudflare側の初期構築と再検証はWrangler中心IaCとして自動化�
 
 ```bash
 npx wrangler login
-npm run bootstrap
+fufu cloudflare bootstrap
 ```
 
-`npm run bootstrap` は、D1確認/作成、リモートマイグレーション、secret確認、デプロイ、公開API smoke testまで冪等に実行します。source of truthの境界は `docs/infrastructure.md` を参照してください。
+`fufu cloudflare bootstrap` は、D1確認/作成、リモートマイグレーション、secret確認、デプロイ、公開API smoke testまで冪等に実行します。source of truthの境界は `docs/infrastructure.md` を参照してください。
 
 日常の検証:
 
 ```bash
+cd cloudflare
 npm run typecheck
 npm test
-npm run smoke:remote
 npm audit
+fufu smoke   # リポジトリ内のどこからでも実行可
 ```
 
 現時点では `npm audit` は0件です。依存は`ws`の脆弱性回避のため `overrides.ws = 8.23.1` を設定しています。
@@ -121,14 +125,17 @@ npm audit
 ## ディレクトリ
 
 ```text
-src/                  Cloudflare Workers API
-migrations/           D1マイグレーション
-test/                 Workersランタイム統合テスト
-scripts/              bootstrap、smoke test、トークン発行・失効、LINE/ミーティング管理、ローカルseed
+cloudflare/           Cloudflare Workers API（TypeScript）、D1マイグレーション、wrangler設定
+  src/                Workers API本体
+  migrations/         D1マイグレーション
+  test/               Workersランタイム統合テスト
+local/                Mac側のGoコード（ops CLI `fufu` + 常駐puller `fufu-puller`）
 dify/                 Dify DSLテンプレート
 prompts/              Muse/Dify用プロンプト
 docs/                 設計・セットアップ・運用手順
 ```
+
+`npm` 系コマンドは `cloudflare/` で実行します。運用操作はGo製CLIの `fufu` を使います（`cd local && go build -o ~/.local/bin/fufu ./cmd/fufu` でインストール）。
 
 ## 次にやること
 
