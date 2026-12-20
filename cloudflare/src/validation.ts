@@ -18,15 +18,6 @@ export const monthQuerySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const difyTaskSchema = z.enum(["agenda", "facilitate", "summarize_agreements"]);
 
-export const centralDifyChatInputSchema = z
-  .object({
-    task: difyTaskSchema,
-    query: boundedText(4000),
-    month: monthQuerySchema.optional(),
-    conversation_id: z.string().trim().min(1).max(128).optional()
-  })
-  .strict();
-
 export const completeDifyJobInputSchema = z
   .object({
     answer: boundedText(20000),
@@ -47,13 +38,6 @@ export const enqueueDifyJobInputSchema = z
 export const failDifyJobInputSchema = z
   .object({
     error: boundedText(500)
-  })
-  .strict();
-
-export const summarizeMeetingInputSchema = z
-  .object({
-    conversation_id: z.string().trim().min(1).max(128),
-    month: monthQuerySchema.optional()
   })
   .strict();
 
