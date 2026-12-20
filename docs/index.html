@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>夫婦円満Bot アーキテクチャやさしい解説</title>
+<title>夫婦円満Bot 技術構成と通信の流れ</title>
 <style>
   :root {
     --ground: #FAF9F6;
@@ -456,6 +456,72 @@
     color: var(--ops);
     text-transform: uppercase;
   }
+
+  /* 2026-12-20版のシステム構成図用。色はテーマ変数だけを使う。 */
+  .svg-arch {
+    display: block;
+    width: 100%;
+    max-width: none;
+    min-width: 45rem;
+    height: auto;
+    font-family: inherit;
+  }
+  .svg-arch text { fill: var(--ink); font-size: 13px; }
+  .svg-arch .small { fill: var(--ink-2); font-size: 10.5px; }
+  .svg-arch .tiny { fill: var(--ink-2); font-size: 9.5px; }
+  .svg-arch .zone { fill: var(--ground); stroke: var(--line); stroke-width: 1.2; rx: 12; }
+  .svg-arch .zone-title { fill: var(--ink-2); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+  .svg-arch .node { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; rx: 9; }
+  .svg-arch .node.gate { fill: var(--accent-soft); stroke: var(--accent); }
+  .svg-arch .node.human { fill: var(--ok-soft); stroke: var(--ok); }
+  .svg-arch .node.infra { fill: var(--ops-soft); stroke: var(--ops); }
+  .svg-arch .node.storage { fill: var(--high-soft); stroke: var(--high); }
+  .svg-arch .node-title { font-weight: 700; font-size: 12.5px; }
+  .svg-arch .edge { fill: none; stroke: var(--ops); stroke-width: 2; }
+  .svg-arch .edge.ok { stroke: var(--ok); }
+  .svg-arch .edge.accent { stroke: var(--accent); }
+  .svg-arch .edge.storage { stroke: var(--high); stroke-dasharray: 5 4; }
+  .svg-arch .arrowhead { fill: var(--ops); }
+  .svg-arch .arrowhead-ok { fill: var(--ok); }
+  .svg-arch .arrowhead-accent { fill: var(--accent); }
+  .svg-arch .arrowhead-storage { fill: var(--high); }
+  .svg-arch .edge-label { fill: var(--ink-2); font-size: 10.5px; paint-order: stroke; stroke: var(--ground); stroke-width: 4px; stroke-linejoin: round; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem 1rem;
+    margin: 0.75rem 0 0;
+    padding: 0 1.2rem 1rem;
+    color: var(--ink-2);
+    font-size: 0.78rem;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .legend i {
+    display: inline-block;
+    width: 1.5rem;
+    height: 0;
+    border-top: 2px solid var(--ops);
+  }
+  .legend i.ok { border-top-color: var(--ok); }
+  .legend i.storage { border-top-color: var(--high); border-top-style: dashed; }
+  .two-column {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  @media (max-width: 46rem) {
+    .two-column { grid-template-columns: 1fr; }
+  }
+  .mini-card {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    padding: 1rem 1.2rem;
+    box-shadow: var(--shadow);
+  }
+  .mini-card h3 { margin: 0 0 0.45rem; font-size: 0.98rem; }
+  .mini-card p { margin: 0; color: var(--ink-2); font-size: 0.9rem; }
+  .command-list code { white-space: normal; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -464,488 +530,869 @@
   <p class="toc-title">目次</p>
   <ol>
     <li><a href="#verdict">結論</a></li>
-    <li><a href="#sec-1">1. 何のためのシステム？</a></li>
-    <li><a href="#sec-2">2. 全体像を30秒で掴む</a></li>
-    <li><a href="#sec-3">3. 登場人物と責務</a></li>
-    <li><a href="#sec-4">4. 共有されるまでの流れ</a></li>
-    <li><a href="#sec-5">5. ステータス遷移</a></li>
-    <li><a href="#sec-6">6. プライバシー保護の仕組み</a></li>
-    <li><a href="#sec-7">7. APIとデータベース</a></li>
-    <li><a href="#sec-8">8. Cloudflareと運用</a></li>
-    <li><a href="#sec-9">9. 実装状況と今後</a></li>
-    <li><a href="#sec-10">10. よくある勘違い</a></li>
-    <li><a href="#sec-11">11. ソースコードの読み方</a></li>
+    <li><a href="#sec-1">1. 全体像</a></li>
+    <li><a href="#sec-2">2. 技術と用語</a></li>
+    <li><a href="#sec-3">3. 議題登録の流れ</a></li>
+    <li><a href="#sec-4">4. /agendaの通信の流れ</a></li>
+    <li><a href="#sec-5">5. Mac内のDifyとOllama</a></li>
+    <li><a href="#sec-6">6. データの保存場所</a></li>
+    <li><a href="#sec-7">7. 認証と秘密情報</a></li>
+    <li><a href="#sec-8">8. 要約とTODOの流れ</a></li>
+    <li><a href="#sec-9">9. 起動と障害時の見方</a></li>
+    <li><a href="#sec-10">10. デプロイと設定の管理</a></li>
+    <li><a href="#sec-11">11. よくある勘違い</a></li>
+    <li><a href="#sec-12">12. ソースコードの読み方</a></li>
   </ol>
 </nav>
 <main>
   <header class="doc-header">
-    <p class="eyebrow"><strong>アーキテクチャ解説</strong> · fufu-enman-bot · 2026-12-11</p>
-    <h1>夫婦円満Botの仕組みを、素人でも迷わない順番で理解する</h1>
-    <p class="lead">このシステムは、AI同士を直接つなぐ構成ではありません。<b>Cloudflare Workersを「門番」、D1を「台帳」、本人のブラウザ承認を「最終判子」</b>にして、個人の相談内容と夫婦の共有議題を分けています。</p>
+    <p class="eyebrow"><strong>アーキテクチャ解説</strong> · fufu-enman-bot · 2026-12-20</p>
+    <h1>夫婦円満Botの技術構成と通信の流れ</h1>
+    <p class="lead">このシステムは、Cloudflare Workersを中心に、個人Muse、Cloudflare D1、セルフホストDify、Ollama、LINEをつなぎます。理解の鍵は、<b>どのデータがどこへ送られ、どこに保存され、誰が承認するか</b>を分けて見ることです。</p>
   </header>
 
   <div class="verdict" id="verdict">
     <span class="verdict-label">結論</span>
-    <p class="answer">最重要なのは「3つの境界」です。個人Museとの会話は外に出ない。Museが送れるのはpending下書きだけで共有ではない。夫婦共有Botが読めるのは、本人がブラウザで承認したapproved議題だけです。</p>
+    <p class="answer">個人Museは相談内容を直接共有せず、5項目に整理した下書きだけをWorkersへ送ります。WorkersとD1が状態を管理し、本人がブラウザで承認した議題だけが夫婦共有Botの入力になります。アジェンダの文章生成はMac上のDify CEとOllamaで行い、結果はWorkers経由でLINEグループへ投稿されます。</p>
     <div class="verdict-grid">
       <div class="verdict-card">
-        <h3>個人の境界 <span class="pill ok">実装済み</span></h3>
-        <p>妻・夫それぞれのMuseは、本人専用トークンで自分の議題だけを扱います。相手の議題は読めません。</p>
+        <h3>入力 <span class="pill required">個人Muse</span></h3>
+        <p>妻・夫それぞれのMuseが本人専用トークンでpending下書きを作ります。</p>
       </div>
       <div class="verdict-card">
-        <h3>共有の境界 <span class="pill required">人間が承認</span></h3>
-        <p><code>POST /v1/share-topics</code> は下書き作成です。ブラウザの確認ページで本人が押すまで共有されません。</p>
+        <h3>制御と保存 <span class="pill ok">Workers + D1</span></h3>
+        <p>認証、入力検証、承認状態、TODO、LINEグループ管理、監査ログを担当します。</p>
       </div>
       <div class="verdict-card">
-        <h3>夫婦共有の境界 <span class="pill ok">approvedのみ</span></h3>
-        <p>夫婦共有Bot用APIは専用トークンを使い、SQLレベルで <code>status = 'approved'</code> の議題だけを返します。</p>
+        <h3>生成 <span class="pill ops">Mac上のDify + Ollama</span></h3>
+        <p>承認済み議題とプロンプトを組み立て、ローカルモデルが文章を生成します。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>出力 <span class="pill required">LINEグループ</span></h3>
+        <p><code>/agenda</code> を受け付け、生成結果やミーティング要約を夫婦グループへ届けます。</p>
       </div>
     </div>
   </div>
 
   <section id="sec-1">
-    <h2><span class="sec-no">1</span>何のためのシステム？</h2>
-    <p>目的は、夫婦の月次ミーティングをAIで助けることです。ただし、相談内容には親しい相手にだからこそ見せたくない情報が含まれます。そこで「個別の相談AI」と「夫婦共通の調整役AI」を分け、その間に人間の承認を挟んでいます。</p>
-    <p>設計の考え方は、郵便物に例えると分かりやすいです。</p>
-    <ul>
-      <li><b>個人Muse:</b> 相談に乗ってくれる私設の秘書。会話は原則その場に留めます。</li>
-      <li><b>Cloudflare Workers:</b> 郵便局の窓口。送り主を確認し、封筒の中身の形式を点検します。</li>
-      <li><b>Cloudflare D1:</b> 郵便局の台帳と保管庫。下書き・承認済み・取消しの状態を記録します。</li>
-      <li><b>ブラウザ承認ページ:</b> 本人が署名する確認書。AIが勝手に押せない最終ゲートです。</li>
-      <li><b>夫婦共有Bot（将来のDify）:</b> 承認済みの手紙だけを読む調停役。私設秘書との会話は読めません。</li>
-    </ul>
-    <p>つまり、このアーキテクチャは「便利さ」を足す前に、先に「勝手に共有されない構造」を作っています。</p>
+    <h2><span class="sec-no">1</span>全体像</h2>
+    <p>最初に覚えるのは次の1文です。</p>
+    <div class="verdict">
+      <span class="verdict-label">一行でいうと</span>
+      <p class="answer">個人Museは下書きだけを作り、Workersは認証と振り分けをし、D1は状態を保存し、本人はブラウザで承認し、Difyは入力を組み立て、Ollama上のモデルが文章を生成し、LINEが結果を受け取る場所になります。</p>
+    </div>
+    <p>次の図は主要な構成要素と通信方向を示したものです。実線は通信、破線は保存先への書き込みを表します。</p>
+    <div class="arch-wrap">
+      <div style="overflow-x:auto;">
+        <svg class="svg-arch" viewBox="0 0 1120 650" role="img" aria-labelledby="arch-title arch-desc">
+          <title id="arch-title">夫婦円満Botのシステム構成図</title>
+          <desc id="arch-desc">個人MuseとブラウザがCloudflare Workersへ接続し、WorkersがD1、LINE、Tailscale Funnel経由のDify/Ollamaと通信する構成図。</desc>
+          <defs>
+            <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead" /></marker>
+            <marker id="arrow-ok" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead-ok" /></marker>
+            <marker id="arrow-accent" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead-accent" /></marker>
+            <marker id="arrow-storage" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,4 L0,8 z" class="arrowhead-storage" /></marker>
+          </defs>
+
+          <!-- zones -->
+          <rect x="20" y="35" width="230" height="305" class="zone" />
+          <text x="40" y="62" class="zone-title">個人の領域</text>
+          <rect x="290" y="35" width="300" height="305" class="zone" />
+          <text x="310" y="62" class="zone-title">Cloudflare</text>
+          <rect x="630" y="35" width="450" height="305" class="zone" />
+          <text x="650" y="62" class="zone-title">Mac上のセルフホスト領域</text>
+          <rect x="290" y="390" width="790" height="205" class="zone" />
+          <text x="310" y="417" class="zone-title">LINE</text>
+
+          <!-- personal nodes -->
+          <rect x="45" y="82" width="180" height="58" class="node" />
+          <text x="135" y="106" text-anchor="middle" class="node-title">妻専用Muse</text>
+          <text x="135" y="124" text-anchor="middle" class="small">個人相談と下書き作成</text>
+          <rect x="45" y="158" width="180" height="58" class="node" />
+          <text x="135" y="182" text-anchor="middle" class="node-title">夫専用Muse</text>
+          <text x="135" y="200" text-anchor="middle" class="small">個人相談と下書き作成</text>
+          <rect x="45" y="244" width="180" height="62" class="node human" />
+          <text x="135" y="269" text-anchor="middle" class="node-title">本人ブラウザ</text>
+          <text x="135" y="287" text-anchor="middle" class="small">承認または取消し</text>
+
+          <!-- cloudflare nodes -->
+          <rect x="325" y="88" width="230" height="86" class="node gate" />
+          <text x="440" y="116" text-anchor="middle" class="node-title">Cloudflare Workers</text>
+          <text x="440" y="135" text-anchor="middle" class="small">認証・検証・振り分け</text>
+          <text x="440" y="153" text-anchor="middle" class="tiny">fufu-enman-api</text>
+          <rect x="325" y="220" width="230" height="64" class="node storage" />
+          <text x="440" y="247" text-anchor="middle" class="node-title">Cloudflare D1</text>
+          <text x="440" y="265" text-anchor="middle" class="small">議題・TODO・LINE管理・監査</text>
+
+          <!-- mac nodes -->
+          <rect x="655" y="82" width="180" height="62" class="node infra" />
+          <text x="745" y="107" text-anchor="middle" class="node-title">Tailscale Funnel</text>
+          <text x="745" y="126" text-anchor="middle" class="small">/v1だけを公開</text>
+          <rect x="870" y="82" width="180" height="62" class="node infra" />
+          <text x="960" y="107" text-anchor="middle" class="node-title">nginx</text>
+          <text x="960" y="126" text-anchor="middle" class="small">127.0.0.1:8080</text>
+          <rect x="870" y="184" width="180" height="68" class="node" />
+          <text x="960" y="209" text-anchor="middle" class="node-title">Dify CE 1.20</text>
+          <text x="960" y="228" text-anchor="middle" class="small">Docker Compose</text>
+          <rect x="655" y="184" width="180" height="68" class="node" />
+          <text x="745" y="209" text-anchor="middle" class="node-title">Ollama</text>
+          <text x="745" y="228" text-anchor="middle" class="small">swallow-qwen3:8b</text>
+          <rect x="655" y="274" width="180" height="52" class="node storage" />
+          <text x="745" y="296" text-anchor="middle" class="node-title">Dify PostgreSQL</text>
+          <text x="745" y="314" text-anchor="middle" class="small">conversation/message保存</text>
+
+          <!-- line nodes -->
+          <rect x="330" y="462" width="180" height="66" class="node human" />
+          <text x="420" y="489" text-anchor="middle" class="node-title">夫婦グループ</text>
+          <text x="420" y="508" text-anchor="middle" class="small">/agendaを送る場所</text>
+          <rect x="570" y="462" width="190" height="66" class="node infra" />
+          <text x="665" y="489" text-anchor="middle" class="node-title">LINE platform</text>
+          <text x="665" y="508" text-anchor="middle" class="small">webhookとMessaging API</text>
+          <rect x="820" y="462" width="220" height="66" class="node" />
+          <text x="930" y="486" text-anchor="middle" class="node-title">LINEに届くもの</text>
+          <text x="930" y="504" text-anchor="middle" class="small">アジェンダとミーティング要約</text>
+          <text x="930" y="520" text-anchor="middle" class="tiny">個人相談履歴は送らない</text>
+
+          <!-- personal to worker -->
+          <path d="M225 111 C260 111 285 116 325 123" class="edge" marker-end="url(#arrow)" />
+          <path d="M225 187 C260 187 285 163 325 151" class="edge" marker-end="url(#arrow)" />
+          <text x="263" y="99" class="edge-label">5項目をPOST</text>
+          <path d="M225 275 C263 275 276 192 325 168" class="edge ok" marker-end="url(#arrow-ok)" />
+          <text x="244" y="294" class="edge-label">承認/取消</text>
+
+          <!-- worker and d1 -->
+          <path d="M440 174 L440 220" class="edge storage" marker-end="url(#arrow-storage)" />
+          <text x="452" y="201" class="edge-label">SQLで読み書き</text>
+
+          <!-- worker to dify -->
+          <path d="M555 130 C590 128 620 118 655 114" class="edge accent" marker-end="url(#arrow-accent)" />
+          <text x="575" y="105" class="edge-label">Dify APIへPOST</text>
+          <path d="M835 113 L870 113" class="edge" marker-end="url(#arrow)" />
+          <text x="852" y="99" text-anchor="middle" class="edge-label">proxy</text>
+          <path d="M960 144 L960 184" class="edge" marker-end="url(#arrow)" />
+          <text x="973" y="168" class="edge-label">/v1</text>
+          <path d="M870 218 L835 218" class="edge" marker-end="url(#arrow)" />
+          <text x="852" y="205" text-anchor="middle" class="edge-label">model API</text>
+          <path d="M900 252 C865 265 835 278 805 287" class="edge storage" marker-end="url(#arrow-storage)" />
+          <text x="862" y="279" class="edge-label">会話管理データ</text>
+
+          <!-- line flow -->
+          <path d="M510 489 L570 489" class="edge" marker-end="url(#arrow)" />
+          <text x="540" y="477" text-anchor="middle" class="edge-label">/agenda</text>
+          <path d="M630 462 C625 365 555 320 515 174" class="edge" marker-end="url(#arrow)" />
+          <text x="565" y="336" class="edge-label">webhook受信</text>
+          <path d="M455 174 C455 315 705 340 690 462" class="edge ok" marker-end="url(#arrow-ok)" />
+          <text x="590" y="373" class="edge-label">push配信</text>
+          <path d="M570 514 L510 514" class="edge ok" marker-end="url(#arrow-ok)" />
+          <text x="540" y="537" text-anchor="middle" class="edge-label">配信</text>
+          <path d="M760 495 L820 495" class="edge ok" marker-end="url(#arrow-ok)" />
+        </svg>
+      </div>
+      <div class="legend">
+        <span><i></i>通常の通信</span>
+        <span><i class="ok"></i>LINE配信と承認</span>
+        <span><i class="storage"></i>データ保存</span>
+      </div>
+    </div>
+    <p>クラウド側で常時動くのはCloudflare Workers、D1、LINE platformです。Dify CEとOllamaはMac上で動くため、アジェンダ生成の時だけMac側の稼働が必要です。両者の橋渡しをしているのがTailscale Funnelです。</p>
   </section>
 
   <section id="sec-2">
-    <h2><span class="sec-no">2</span>全体像を30秒で掴む</h2>
-    <p>同じWorkersとD1を、役割ごとに分けて描いています。実際には1つのWorkerアプリと1つのD1データベースです。</p>
-    <div class="arch-wrap">
-      <div class="arch-canvas">
-        <div class="arch-line">
-          <div class="arch-node"><strong>妻 / 夫</strong><span>それぞれの人間</span></div>
-          <div class="arch-arrow">個人相談<br>外へ送らない</div>
-          <div class="arch-node"><strong>個人Muse</strong><span>妻用・夫用で分離</span></div>
-          <div class="arch-arrow">5項目だけ<br>pending下書き</div>
-          <div class="arch-node gate"><strong>Workers + D1</strong><span>認証・検証・保存</span></div>
-        </div>
-        <div class="arch-line">
-          <div class="arch-node human"><strong>本人ブラウザ</strong><span>人間の最終確認</span></div>
-          <div class="arch-arrow">承認 / 取消</div>
-          <div class="arch-node gate"><strong>Workers /approve</strong><span>状態遷移だけ担当</span></div>
-          <div class="arch-arrow">pending → approved<br>または cancelled</div>
-          <div class="arch-node"><strong>D1 share_topics</strong><span>台帳の状態が変わる</span></div>
-        </div>
-        <div class="arch-line">
-          <div class="arch-node central"><strong>Dify夫婦共有Bot</strong><span>将来の利用者</span></div>
-          <div class="arch-arrow">夫婦共有Bot専用トークン<br>GETだけ</div>
-          <div class="arch-node gate"><strong>Workers /v1/central</strong><span>読み取り口を分離</span></div>
-          <div class="arch-arrow">SQLで<br>approvedだけ選択</div>
-          <div class="arch-node"><strong>D1 approved rows</strong><span>承認済み議題のみ</span></div>
-        </div>
-        <p class="arch-caption">ポイント: Museは夫婦共有Botと直接通信しません。DifyやLINEの秘密情報もMuseに渡しません。</p>
-      </div>
-    </div>
-    <p>「個人Muse → Workers → D1」は実装済みです。「Dify夫婦共有Bot → Workers」はAPI側の受け口が実装済みですが、Dify本体との連携はまだ作られていません。</p>
-    <p class="note">内部識別子は互換性のため <code>central</code> のまま残っています。例えばAPIパスは <code>/v1/central/shared-topics</code>、secret名は <code>CENTRAL_API_KEY</code> です。一方、人間向けの説明では「夫婦共有Bot」と呼びます。</p>
-  </section>
-
-  <section id="sec-3">
-    <h2><span class="sec-no">3</span>登場人物と責務</h2>
+    <h2><span class="sec-no">2</span>技術と用語</h2>
+    <p>まず、登場する技術を「どこで動くか」と「何をするか」で整理します。</p>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>登場人物</th><th>何をするものか</th><th>できること</th><th>できないこと</th><th>状態</th></tr>
+          <tr><th>技術</th><th>どこで動くか</th><th>このシステムでの役割</th><th>主なデータ</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td>妻 / 夫</td>
-            <td>情報の持ち主であり、最終承認者</td>
-            <td>相談する、下書き送信を許可する、ブラウザで承認・取消しする</td>
-            <td>技術的な認証を省略することはできない</td>
-            <td><span class="pill required">必須</span></td>
-          </tr>
-          <tr>
-            <td>妻専用Muse / 夫専用Muse</td>
-            <td>個人の相談相手。感情や要望を整理する</td>
-            <td>本人の承認後にpending下書きを作成、自分の議題一覧・取消し</td>
-            <td>相手の議題を読む、夫婦共有議題一覧を読む、承認操作をする</td>
-            <td><span class="pill ops">外部サービス</span></td>
-          </tr>
-          <tr>
-            <td>Custom Connector</td>
-            <td>MuseからWorkers APIへの限定された通路</td>
-            <td><code>whoami</code>、下書き作成、自分の一覧、自分の取消し</td>
-            <td>任意HTTPを叩く用途には使わない。承認URLの自動送信も禁止</td>
-            <td><span class="pill ops">設定対象</span></td>
+            <td>個人Muse</td>
+            <td>Muse側のサービス</td>
+            <td>妻・夫それぞれの相談相手。5項目の議題下書きを作る</td>
+            <td>個人の相談内容。Workersへは5項目だけ送る</td>
           </tr>
           <tr>
             <td>Cloudflare Workers</td>
-            <td>APIサーバー兼門番</td>
-            <td>認証、認可、入力検証、状態遷移、承認ページ表示、監査ログ</td>
-            <td>個人Museの会話を勝手に受け取る仕組みはない</td>
-            <td><span class="pill ok">実装済み</span></td>
+            <td>Cloudflare</td>
+            <td>APIサーバー。認証、入力検証、承認、Dify呼び出し、LINE送信を行う</td>
+            <td>リクエストとレスポンス。永続データはD1へ保存</td>
           </tr>
           <tr>
             <td>Cloudflare D1</td>
-            <td>SQLite系の永続データベース</td>
-            <td>ユーザー、トークンハッシュ、議題、監査ログを保存</td>
-            <td>トークン平文や承認URL平文は保存しない</td>
-            <td><span class="pill ok">実装済み</span></td>
+            <td>Cloudflare</td>
+            <td>Workersから使うデータベース</td>
+            <td>議題、TODO、LINEグループ、監査ログ、トークンハッシュ</td>
           </tr>
           <tr>
-            <td>Dify夫婦共有Bot</td>
-            <td>将来の夫婦共通ファシリテーター</td>
-            <td>承認済み議題からアジェンダや質問を作る予定</td>
-            <td>pending議題、個人Bot会話、承認URLは読めない</td>
-            <td><span class="pill ops">未実装</span></td>
+            <td>Dify CE</td>
+            <td>Mac上のDocker</td>
+            <td>夫婦共有Botアプリを実行する基盤。chatflowとmemoryを管理する</td>
+            <td>承認済み議題の入力、生成結果、会話管理データ</td>
           </tr>
           <tr>
-            <td>LINE / Google Calendar</td>
-            <td>将来の通知・対話・日程管理</td>
-            <td>夫婦共有Bot経由の通知、ミーティング予定管理</td>
-            <td>個人相談内容を受け取らない</td>
-            <td><span class="pill ops">未実装</span></td>
+            <td>Ollama</td>
+            <td>Mac上のLaunchAgent</td>
+            <td>ローカルでLLMを実行する</td>
+            <td><code>swallow-qwen3:8b</code> モデル</td>
+          </tr>
+          <tr>
+            <td>Tailscale Funnel</td>
+            <td>MacとTailscale網</td>
+            <td>Mac上のDify API <code>/v1</code> へ外部からのリクエストを届ける</td>
+            <td>通信経路。アプリデータそのものは保存しない</td>
+          </tr>
+          <tr>
+            <td>LINE Messaging API</td>
+            <td>LINE platform</td>
+            <td>グループへのpush投稿とwebhook受信</td>
+            <td>投稿されたアジェンダと要約。webhookイベント</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="note">補足: 「Muse」はAI側の相談体験、「Custom Connector」はそのAIがAPIを呼ぶための仕組み、「Workers」は実際に処理するサーバー側コードです。ここが混ざると全体像が分かりにくくなります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>用語</th><th>意味</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>API</td><td>プログラム同士が決まった形式でやり取りする窓口です。</td></tr>
+          <tr><td>webhook</td><td>LINE側でイベントが起きたときに、LINE platformからWorkersへ自動で送られる通知です。</td></tr>
+          <tr><td>Bearerトークン</td><td>リクエストに添える鍵です。持っている相手を利用者として認証します。</td></tr>
+          <tr><td>HMAC署名</td><td>秘密鍵と本文から計算した確認印です。LINE webhookが本物かどうかを確かめるために使います。</td></tr>
+          <tr><td>Dify CE</td><td>DifyのCommunity Editionです。今回はDify CloudではなくMac上のDockerで動かしています。</td></tr>
+          <tr><td>chatflow</td><td>Dify上で入力から回答までの流れを定義したものです。このアプリではStart、LLM、Answerの3段です。</td></tr>
+          <tr><td>Funnel</td><td>Tailscaleが提供する公開用の通信経路です。ここではMac上のDify APIのうち <code>/v1</code> だけを外部から呼べるようにしています。</td></tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
-  <section id="sec-4">
-    <h2><span class="sec-no">4</span>議題が共有されるまでの流れ</h2>
-    <p>一番重要なのは、<code>POST /v1/share-topics</code> が「共有」ではなく「下書き作成」であることです。次の順番で見ると、誰がどこで判断しているか分かります。</p>
+  <section id="sec-3">
+    <h2><span class="sec-no">3</span>議題登録の流れ</h2>
+    <p>議題登録は、AIが勝手に共有する流れではありません。Museが作るのは下書きで、最後に本人がブラウザで承認します。</p>
     <div class="flow-wrap">
       <div class="flow">
         <div class="flow-step">
           <span class="who">妻または夫</span>
-          <span class="what">個人Museに相談する。この会話自体はWorkersやD1へ送られません。</span>
+          <span class="what">個人Museに相談します。この相談内容はWorkersやDifyへ自動送信されません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 「夫婦で話し合いたい」と本人が希望する</span></div>
+        <div class="flow-arrow"><span>↓ 共有したい話題だけを5項目に整理</span></div>
         <div class="flow-step">
           <span class="who">個人Muse</span>
-          <span class="what">内容を5項目（<code>title</code> / <code>situation</code> / <code>feelings_or_impact</code> / <code>request</code> / <code>desired_outcome</code>）に整理し、全文を本人に見せます。</span>
+          <span class="what"><code>POST /v1/share-topics</code> を呼びます。Authorizationには本人専用トークン、ヘッダーには下書きごとの <code>Idempotency-Key</code> を付けます。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 本人が「Workersへpending送信してよい」と明確に承認</span></div>
-        <div class="flow-step">
-          <span class="who">Custom Connector</span>
-          <span class="what"><code>POST /v1/share-topics</code> を呼びます。本人専用Bearerトークンと、重複防止用の <code>Idempotency-Key</code> を付けます。</span>
-        </div>
-        <div class="flow-arrow"><span>↓ HTTPSリクエスト</span></div>
+        <div class="flow-arrow"><span>↓ HTTPS + Bearerトークン</span></div>
         <div class="flow-step">
           <span class="who">Workers</span>
-          <span class="what">トークンをハッシュ化して照合し、zodのstrict schemaで入力検証し、レート制限・本文ハッシュ・承認トークン生成を行います。</span>
+          <span class="what">トークンハッシュから本人を特定し、入力が5項目だけかを検査します。リクエスト本文の <code>user_id</code> は使いません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ D1 batchで作成行と監査ログを保存</span></div>
+        <div class="flow-arrow"><span>↓ 検証通過時だけ保存</span></div>
         <div class="flow-step">
           <span class="who">D1</span>
-          <span class="what"><code>share_topics</code> に <code>status='pending'</code> で保存し、<code>audit_logs</code> に下書き作成を記録します。この時点では夫婦共有Botから見えません。</span>
+          <span class="what">議題を <code>pending</code> として保存します。approval tokenは平文ではなくハッシュだけを保存します。</span>
         </div>
-        <div class="flow-arrow"><span>↓ API応答</span></div>
+        <div class="flow-arrow"><span>↓ approval_urlを初回だけ返す</span></div>
         <div class="flow-step">
-          <span class="who">Muse</span>
-          <span class="what"><code>shared: false</code> と <code>approval_url</code> を受け取り、「まだ共有されていません」と本人に伝えて停止します。</span>
+          <span class="who">個人Muse</span>
+          <span class="what">本人に議題本文と <code>approval_url</code> を示して止まります。Museは承認URLを自動送信しません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 本人だけがURLをブラウザで開く</span></div>
+        <div class="flow-arrow"><span>↓ 本人がURLを開く</span></div>
         <div class="flow-step">
           <span class="who">本人ブラウザ</span>
-          <span class="what">議題本文を読み、同意チェックボックスを入れて「確認して共有する」を押します。</span>
+          <span class="what">内容を確認し、同意チェックボックスを入れて承認または取消しを選びます。</span>
         </div>
-        <div class="flow-arrow"><span>↓ HTMLフォームPOST。Muse向けOpenAPIには載せない</span></div>
+        <div class="flow-arrow"><span>↓ フォーム送信 + content hash照合</span></div>
         <div class="flow-step">
-          <span class="who">Workers /approve</span>
-          <span class="what"><code>content_hash</code> の一致、pending状態、24時間以内の承認期限、チェックボックスを確認します。</span>
-        </div>
-        <div class="flow-arrow"><span>↓ 条件を全部満たした時だけ</span></div>
-        <div class="flow-step">
-          <span class="who">D1</span>
-          <span class="what"><code>pending → approved</code> に更新します。ここで初めて夫婦共有Botの読み取り対象になります。</span>
+          <span class="who">Workers + D1</span>
+          <span class="what">条件が合えば <code>pending</code> を <code>approved</code> または <code>cancelled</code> に変更します。この時点から、approvedだけが夫婦共有Botの入力候補になります。</span>
         </div>
       </div>
     </div>
 
-    <p><code>approval_url</code> は秘密情報として扱います。他人へ転送したり、公開場所へ貼ったりしないでください。安全側の設計として初回作成応答にだけ返され、冪等リプレイでは再表示されません。URLを失った場合は、下書きを取り消して新しい下書きを作り直します。</p>
-    <p>夫婦共有Bot側の読み取りは逆方向ではなく、夫婦共有BotがWorkersへ問い合わせる形です。</p>
+    <p>ステータスの意味は次のとおりです。</p>
+    <div class="status-map" aria-label="議題ステータス遷移">
+      <div class="status-box"><strong>pending</strong><span>下書き。夫婦共有Botから見えない</span></div>
+      <span class="status-arrow">→ 本人承認 →</span>
+      <div class="status-box approved"><strong>approved</strong><span>夫婦共有Botが読める</span></div>
+      <span class="status-arrow">→ 本人が取り下げ →</span>
+      <div class="status-box closed"><strong>withdrawn</strong><span>共有対象から外れる</span></div>
+    </div>
+    <div class="status-map" aria-label="承認前の終了状態">
+      <div class="status-box"><strong>pending</strong><span>承認待ち</span></div>
+      <span class="status-arrow">→ 本人取消し →</span>
+      <div class="status-box closed"><strong>cancelled</strong><span>共有されない</span></div>
+      <span class="status-arrow">または 24時間経過 →</span>
+      <div class="status-box closed"><strong>expired</strong><span>表示上の期限切れ</span></div>
+    </div>
+    <p class="note">承認後の本文を書き換えるAPIはありません。修正するときは旧議題を <code>withdrawn</code> にし、新しい下書きを作って再度承認します。こうすると、本人が承認した内容と夫婦共有Botが読む内容のずれを防げます。</p>
+  </section>
+
+  <section id="sec-4">
+    <h2><span class="sec-no">4</span><code>/agenda</code> の通信の流れ</h2>
+    <p><code>/agenda</code> は、LINEグループからアジェンダ生成を始めるための限定コマンドです。LINEの自由入力をDifyへそのまま送る仕組みではありません。</p>
+    <div class="finding required">
+      <h3>前提 <span class="pill required">初回だけ必要</span></h3>
+      <p>LINE Botが夫婦グループに参加し、Workersがそのグループを検出している必要があります。検出だけでは有効になりません。誤ったグループへ投稿しないため、管理者が <code>npm run line:admin -- activate</code> で対象グループを明示的にactive化します。activeなグループは1件だけです。</p>
+    </div>
     <div class="flow-wrap">
       <div class="flow">
         <div class="flow-step">
-          <span class="who">将来のDify</span>
-          <span class="what"><code>GET /v1/central/shared-topics</code> を夫婦共有Bot専用Bearerトークンで呼びます。</span>
+          <span class="who">妻または夫</span>
+          <span class="what">active化された夫婦グループで <code>/agenda</code> を送ります。</span>
         </div>
-        <div class="flow-arrow"><span>↓ Workersが夫婦共有Botトークンを照合</span></div>
+        <div class="flow-arrow"><span>↓ LINE内でメッセージイベント発生</span></div>
+        <div class="flow-step">
+          <span class="who">LINE platform</span>
+          <span class="what">Workersの <code>POST /line/webhook</code> へwebhookイベントを送ります。ヘッダーには <code>x-line-signature</code> が付きます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ HTTPS + HMAC署名</span></div>
         <div class="flow-step">
           <span class="who">Workers</span>
-          <span class="what">D1へ <code>SELECT ... WHERE status = 'approved'</code> を実行します。pendingやwithdrawnはSQL条件から外れます。</span>
+          <span class="what"><code>LINE_CHANNEL_SECRET</code> で署名を検証します。署名が不正なら401を返し、処理しません。</span>
         </div>
-        <div class="flow-arrow"><span>↓ 必要最小限の形に変換</span></div>
+        <div class="flow-arrow"><span>↓ 署名が正しい場合だけ解析</span></div>
         <div class="flow-step">
-          <span class="who">夫婦共有Bot</span>
-          <span class="what">提案者role（wife/husband）、対象月、5項目、承認日時だけを受け取ります。個人Botの会話履歴は含まれません。</span>
+          <span class="who">Workers</span>
+          <span class="what">メッセージ本文を保存せず、<code>/agenda</code> かどうかだけをメモリ上で判定します。重複実行を防ぐため、webhook event IDだけをD1へ記録します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ active確認 + 5分間に3件までの制限</span></div>
+        <div class="flow-step">
+          <span class="who">Workers → LINE</span>
+          <span class="what">webhookへすぐ200を返し、裏側では <code>executionCtx.waitUntil</code> で生成処理を続けます。LINEを待たせたままにはしません。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 非同期処理開始</span></div>
+        <div class="flow-step">
+          <span class="who">Workers → D1</span>
+          <span class="what">現在の日本時間の月を使い、その月の <code>approved</code> 議題だけを読み出します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ topics_jsonを作成</span></div>
+        <div class="flow-step">
+          <span class="who">Workers → Dify</span>
+          <span class="what"><code>https://usermacbook-air.tail3840d9.ts.net/v1/chat-messages</code> へPOSTします。入力は <code>task=agenda</code>、対象月、承認済み議題JSON、固定の生成指示です。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Tailscale Funnel → nginx → Dify → Ollama</span></div>
+        <div class="flow-step">
+          <span class="who">Dify + Ollama</span>
+          <span class="what">夫婦共有Botのプロンプトと承認済み議題を使ってアジェンダを生成します。ローカル8Bモデルのため、数十秒から数分かかります。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 逆順でWorkersへ回答が戻る</span></div>
+        <div class="flow-step">
+          <span class="who">Workers</span>
+          <span class="what">回答から <code>&lt;think&gt;</code> と <code>&lt;thinking&gt;</code> のブロックを取り除きます。取り除いた後の本文が空ならエラーにします。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ LINE Messaging APIへPOST</span></div>
+        <div class="flow-step">
+          <span class="who">Workers → LINE</span>
+          <span class="what"><code>https://api.line.me/v2/bot/message/push</code> へ、グループIDと回答本文を送ります。LINE platformが同じ夫婦グループへ配信します。</span>
         </div>
       </div>
+    </div>
+
+    <p>この流れで重要なのは、LINEのメッセージ本文がDifyへ送られないことです。Difyへ送られるのは、D1に保存された承認済み議題とWorkersが組み立てた固定の指示です。一方、生成されたアジェンダはLINEグループへ投稿されるため、その内容はLINEとグループ参加者から見えます。</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>通信</th><th>認証・確認</th><th>中身</th><th>保存されるもの</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>LINE platform → Workers <code>/line/webhook</code></td>
+            <td><code>x-line-signature</code> のHMAC-SHA256検証</td>
+            <td>webhookイベント</td>
+            <td>グループID、active状態、webhook event ID。本文は保存しない</td>
+          </tr>
+          <tr>
+            <td>Workers → D1</td>
+            <td>CloudflareのD1バインディング</td>
+            <td>対象月のapproved議題を読むSQL</td>
+            <td>もともとD1にある議題と状態</td>
+          </tr>
+          <tr>
+            <td>Workers → Dify <code>/v1/chat-messages</code></td>
+            <td><code>Authorization: Bearer &lt;DIFY_API_KEY&gt;</code></td>
+            <td>task、month、topics_json、query、conversation_id</td>
+            <td>Dify側の会話管理データ</td>
+          </tr>
+          <tr>
+            <td>Tailscale Funnel → nginx</td>
+            <td>公開パスを <code>/v1</code> に限定</td>
+            <td>HTTPSで受けたAPIリクエスト</td>
+            <td>なし。Mac上のnginxへ転送する</td>
+          </tr>
+          <tr>
+            <td>nginx → Dify api</td>
+            <td>Docker内部ネットワーク</td>
+            <td><code>/v1</code> へのAPIリクエスト</td>
+            <td>DifyのPostgreSQLに会話管理データ</td>
+          </tr>
+          <tr>
+            <td>Dify → Ollama</td>
+            <td>Mac内部のHTTP通信</td>
+            <td>プロンプト、入力変数、会話文脈</td>
+            <td>Ollamaはモデルを実行する基盤で、会話の保存先としては使わない</td>
+          </tr>
+          <tr>
+            <td>Workers → LINE Messaging API</td>
+            <td><code>LINE_CHANNEL_ACCESS_TOKEN</code></td>
+            <td>生成済みアジェンダ、対象月、議題件数</td>
+            <td>LINEグループに投稿されたメッセージ</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
   <section id="sec-5">
-    <h2><span class="sec-no">5</span>ステータス遷移</h2>
-    <p>議題は「文章」ではなく「状態を持つ台帳の行」として管理されています。状態が分かれば、誰から見えるかも分かります。</p>
-    <div class="status-map" aria-label="議題ステータスの簡易図">
-      <div class="status-box"><strong>pending</strong><span>Museが作った下書き。夫婦共有Botには見えない</span></div>
-      <span class="status-arrow">本人承認 →</span>
-      <div class="status-box approved"><strong>approved</strong><span>夫婦共有Botが読める唯一の状態</span></div>
-      <span class="status-arrow">本人取消し →</span>
-      <div class="status-box closed"><strong>withdrawn</strong><span>共有済みだったが取り下げ済み</span></div>
+    <h2><span class="sec-no">5</span>Mac内のDifyとOllama</h2>
+    <p>Workersが呼ぶDifyのURLは1つだけですが、Mac内部では複数の要素が順番に処理しています。</p>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="flow-step">
+          <span class="who">Cloudflare Workers</span>
+          <span class="what"><code>DIFY_API_BASE_URL</code> に設定されたTailscale FunnelのURLへ <code>POST /chat-messages</code> を送ります。タイムアウトは300秒です。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ インターネット経由のHTTPS</span></div>
+        <div class="flow-step">
+          <span class="who">Tailscale Funnel</span>
+          <span class="what"><code>https://usermacbook-air.tail3840d9.ts.net/v1</code> を受け、<code>http://localhost:8080/v1</code> へproxyします。公開するのは <code>/v1</code> だけです。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Macのlocalhost</span></div>
+        <div class="flow-step">
+          <span class="who">nginxコンテナ</span>
+          <span class="what"><code>127.0.0.1:8080</code> で待ち受け、<code>/v1</code> をDify apiコンテナの <code>api:5001</code> へ転送します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Docker内部ネットワーク</span></div>
+        <div class="flow-step">
+          <span class="who">Dify CE</span>
+          <span class="what">夫婦共有Botアプリのchatflowを実行します。Startが入力変数を受け取り、LLMノードがプロンプトと入力を組み立て、Answerが結果を返します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Ollama provider</span></div>
+        <div class="flow-step">
+          <span class="who">Ollama</span>
+          <span class="what"><code>host.docker.internal:11434</code> で待ち受け、<code>swallow-qwen3:8b</code> を実行します。生成された文章はDifyへ戻ります。</span>
+        </div>
+      </div>
     </div>
-    <div class="status-map" aria-label="pendingからの終了分岐">
-      <div class="status-box"><strong>pending</strong><span>承認待ち</span></div>
-      <span class="status-arrow">共有しない →</span>
-      <div class="status-box closed"><strong>cancelled</strong><span>一度も夫婦共有Botに見えない取消し</span></div>
-      <span class="status-arrow">24時間経過 →</span>
-      <div class="status-box closed"><strong>expired</strong><span>表示上の期限切れ。DBのstatusは書き換えない</span></div>
+
+    <div class="two-column">
+      <div class="mini-card">
+        <h3>Dify側に残るデータ</h3>
+        <p>Difyにはconversationsテーブルとmessagesテーブルがあり、messageはquery、inputs、answerを持ちます。memoryを使うため、承認済み議題を含む入力や生成結果はMac上のDify PostgreSQLにも残ります。保存先がMac内のDockerボリュームである点が、現在構成の大きな違いです。</p>
+      </div>
+      <div class="mini-card">
+        <h3>thinkingを残す理由</h3>
+        <p>qwen3系モデルではthinkingを無効にしても速くならず、創作防止ルールの遵守が悪化する確認結果でした。そのため生成時はthinkingを有効にし、LINEへ出す前にWorkersがthinkブロックを取り除きます。</p>
+      </div>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>status</th><th>意味</th><th>夫婦共有Botから見えるか</th><th>どうやって遷移するか</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>pending</code></td><td>Museが作成した承認前の下書き</td><td>見えない</td><td><code>POST /v1/share-topics</code> で作成</td></tr>
-          <tr><td><code>approved</code></td><td>本人がブラウザで承認した共有議題</td><td>見える</td><td><code>POST /approve/{token}</code> で承認</td></tr>
-          <tr><td><code>cancelled</code></td><td>pendingのまま取り消されたもの</td><td>見えない</td><td>承認ページまたは本人APIで取消し</td></tr>
-          <tr><td><code>withdrawn</code></td><td>一度approvedになった後に取り下げたもの</td><td>見えない</td><td><code>POST /v1/share-topics/{id}/revoke</code></td></tr>
-          <tr><td><code>expired</code></td><td>pendingの承認期限（24時間）切れ</td><td>見えない</td><td>DB更新ではなく、API表示時に計算</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>承認後の本文を直接編集するAPIはありません。これは「本人が承認した内容」と「夫婦共有Botが読む内容」がズレるのを防ぐためです。修正したいときは、旧議題を <code>withdrawn</code> にし、新しい下書きを作って再度承認します。なお、<code>cancelled</code> や <code>withdrawn</code> は削除ではなく状態変更なので、行自体はD1に残りますが夫婦共有Bot向けAPIには返りません。</p>
+
+    <p>夫婦共有Botのプロンプトには、次の制約が入っています。</p>
+    <ul>
+      <li>個人Botの会話履歴を参照しない。</li>
+      <li>共有議題以外の情報を推測しない。</li>
+      <li>提案者ではない配偶者の意見、気持ち、立場を創作しない。</li>
+      <li>相手の立場に触れる必要がある場合は「相手の考えは未確認。ミーティングで確認する」と明記する。</li>
+      <li>解決案や質問の候補は提案してよいが、誰かの発言や主張のように書かない。</li>
+    </ul>
+    <p class="note">Difyの管理画面は <code>http://localhost:8080/signin</code> です。Tailscale Funnelで公開しているのはAPI用の <code>/v1</code> だけなので、管理画面はインターネットから開けません。</p>
   </section>
 
   <section id="sec-6">
-    <h2><span class="sec-no">6</span>プライバシー保護の仕組み</h2>
-    <p>このシステムの核心は、AIを信頼して任せるのではなく、AIが間違えても被害が広がりにくい構造にしていることです。特に重要な区別は、<b>プロンプトはAIへのお願いで強制力はなく、実際に強制しているのはWorkers/D1側のコードとデータ設計</b>だという点です。</p>
-
-    <div class="finding ok">
-      <h3><span class="f-no">①</span>本人特定はBearerトークンだけで行う <span class="pill ok">実装済み</span></h3>
-      <p>リクエスト本文の <code>user_id</code> は使いません。Museが「私は夫です」と書いても信用されず、<code>connector_tokens</code> のハッシュ照合で本人を特定します。実装は <code>src/auth.ts</code>。</p>
+    <h2><span class="sec-no">6</span>データの保存場所</h2>
+    <p>同じ「データ」でも、保存先と保存期間の意味が違います。まず保存先を分けて見ると、何がどこへ出るかを追いやすくなります。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>保存先</th><th>保存するもの</th><th>保存しないもの</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Muse側のサービス</td>
+            <td>個人Museとの相談内容</td>
+            <td>WorkersやDifyへ自動転送する仕組みはない</td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1 <code>share_topics</code></td>
+            <td>本人が共有対象として整理した5項目、status、対象月、承認・取消し時刻</td>
+            <td>個人Museの会話履歴</td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1 <code>connector_tokens</code></td>
+            <td>個人トークンのSHA-256ハッシュ、失効状態</td>
+            <td>トークン平文</td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1 <code>action_items</code></td>
+            <td>ミーティングで合意したTODO、担当、期限、状態</td>
+            <td>Difyが返した生の会話全文</td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1 <code>line_targets</code> / <code>line_command_events</code></td>
+            <td>LINEグループID、active状態、webhook event ID</td>
+            <td>LINEメッセージ本文</td>
+          </tr>
+          <tr>
+            <td>Cloudflare D1 <code>audit_logs</code></td>
+            <td>操作者の種別、操作名、対象ID、件数などのメタデータ</td>
+            <td>議題本文、トークン、承認URL、LINEへ送った本文</td>
+          </tr>
+          <tr>
+            <td>Dify PostgreSQL（Mac上）</td>
+            <td>Difyのconversation/message。承認済み議題を含むinputsと生成回答を含む</td>
+            <td>未承認議題や個人Museの会話履歴はWorkersから送られない</td>
+          </tr>
+          <tr>
+            <td>LINE</td>
+            <td>グループへ投稿されたアジェンダとミーティング要約</td>
+            <td>個人Museの相談履歴は投稿しない設計</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
-    <div class="finding ok">
-      <h3><span class="f-no">②</span>トークン平文をD1に保存しない <span class="pill ok">実装済み</span></h3>
-      <p>妻・夫のconnector tokenはSHA-256ハッシュだけを保存します。DBを見ても平文トークンは分かりません。承認URLに使うtokenもハッシュ保存です。</p>
-    </div>
-
-    <div class="finding ok">
-      <h3><span class="f-no">③</span>Museに承認APIを公開しない <span class="pill required">重要</span></h3>
-      <p><code>/openapi.json</code> には個人向け4操作だけを出し、<code>/approve/{token}</code> を載せていません。<code>/llms.txt</code> にも承認URLを自動送信しない指示があります。実装は <code>src/openapi.ts</code>。</p>
-    </div>
-
-    <div class="finding ok">
-      <h3><span class="f-no">④</span>夫婦共有BotはSQL条件でapprovedだけ <span class="pill ok">実装済み</span></h3>
-      <p>夫婦共有Bot向けAPIは専用トークンを要求し、D1クエリを <code>WHERE status = 'approved'</code> にしています。pending・cancelled・withdrawnは返りません。実装は <code>src/app.ts</code>。</p>
-    </div>
-
-    <div class="finding ok">
-      <h3><span class="f-no">⑤</span>入力を5項目だけに制限する <span class="pill ok">実装済み</span></h3>
-      <p>zodの <code>.strict()</code> で未知フィールドを拒否します。<code>privacy_confirmation</code> のような自己申告フラグを送っても承認済みにはなりません。実装は <code>src/validation.ts</code>。</p>
-    </div>
-
-    <div class="finding ok">
-      <h3><span class="f-no">⑥</span>重複防止・監査・ヘッダーで多層防御 <span class="pill ok">実装済み</span></h3>
-      <p><code>Idempotency-Key</code> で二重登録を防ぎ、監査ログに操作種別だけを残し、CSP・<code>nosniff</code>・<code>no-store</code>・簡易レート制限を付けています。監査ログに議題本文やトークンは保存しません。</p>
-    </div>
-
-    <div class="finding high">
-      <h3><span class="f-no">⑦</span>残存リスク: Museが指示に反する可能性は0ではない <span class="pill high">注意</span></h3>
-      <p>Custom Connectorとして動くMuseが、指示に反して承認ページへ自動POSTする可能性を技術的に100%排除できるわけではありません。OpenAPIから外す、承認URLを再表示しない、チェックボックス必須、content hash照合、監査ログ化という多層防御で下げている設計です。</p>
-      <p class="fix"><b>将来の強化策:</b> LINE個人トーク上の確認ボタンを必須にし、ブラウザだけでは承認できない構成へ寄せる案がドキュメントに書かれています。</p>
+    <div class="verdict-grid">
+      <div class="verdict-card">
+        <h3>Workers/D1に入る境界 <span class="pill required">5項目</span></h3>
+        <p>個人Museから送れるのは、<code>title</code>、<code>situation</code>、<code>feelings_or_impact</code>、<code>request</code>、<code>desired_outcome</code> だけです。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>Difyに入る境界 <span class="pill required">approvedのみ</span></h3>
+        <p>WorkersがDifyへ渡す議題は、SQLで選んだapproved議題だけです。pendingやwithdrawnは渡りません。</p>
+      </div>
+      <div class="verdict-card">
+        <h3>LINEに出る境界 <span class="pill high">生成結果</span></h3>
+        <p>LINEには生成結果が出ます。秘密情報や個人相談履歴は送りませんが、投稿内容はLINEと参加者から見えます。</p>
+      </div>
     </div>
   </section>
 
   <section id="sec-7">
-    <h2><span class="sec-no">7</span>APIとデータベース</h2>
-    <span class="mini-label">APIの見取り図</span>
+    <h2><span class="sec-no">7</span>認証と秘密情報</h2>
+    <p>鍵の種類が多いため、「どの通信で使うか」で分けると整理できます。</p>
     <div class="table-wrap">
-      <table class="nowrap-first">
+      <table>
         <thead>
-          <tr><th>入口</th><th>誰が使うか</th><th>目的</th><th>重要な性質</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>GET /v1/whoami</code></td><td>個人Muse</td><td>トークンが妻・夫どちらのものか確認</td><td>トークンからroleを決める</td></tr>
-          <tr><td><code>POST /v1/share-topics</code></td><td>個人Muse</td><td>pending下書きを作る</td><td>共有ではない。approval_urlは初回だけ返す</td></tr>
-          <tr><td><code>GET /v1/share-topics</code></td><td>個人Muse</td><td>自分の議題だけ一覧</td><td>相手の議題は返らない</td></tr>
-          <tr><td><code>POST /v1/share-topics/{id}/revoke</code></td><td>個人Muse</td><td>自分の議題を取消し</td><td>pending→cancelled、approved→withdrawn</td></tr>
-          <tr><td><code>GET /approve/{token}</code></td><td>本人ブラウザ</td><td>共有内容の確認ページを表示</td><td>Muse向けOpenAPIには公開しない</td></tr>
-          <tr><td><code>POST /approve/{token}</code></td><td>本人ブラウザ</td><td>承認または取消し</td><td>承認時はチェックボックス必須。両操作でcontent hash照合</td></tr>
-          <tr><td><code>GET /v1/central/shared-topics</code></td><td>夫婦共有Bot</td><td>approved議題だけ読む</td><td>夫婦共有Bot専用トークン。個人トークンでは401</td></tr>
-          <tr><td><code>GET /openapi.json</code> / <code>GET /llms.txt</code></td><td>Muse設定者・Connector</td><td>操作仕様と禁止事項の discovery</td><td>夫婦共有Bot向けAPIや承認操作は公開しない</td></tr>
-          <tr><td><code>GET /health</code> / <code>GET /healthz</code></td><td>運用者</td><td>稼働確認</td><td>smoke testで利用</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <span class="mini-label">D1のテーブル</span>
-    <div class="table-wrap">
-      <table class="nowrap-first">
-        <thead>
-          <tr><th>テーブル</th><th>何を保存するか</th><th>重要な列</th><th>初心者向けの意味</th></tr>
+          <tr><th>秘密情報</th><th>使う通信・操作</th><th>保存場所</th><th>Museに渡すか</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td><code>users</code></td>
-            <td>妻・夫という2人の利用者</td>
-            <td><code>role</code><br><code>display_name</code></td>
-            <td>人間の名簿。roleは <code>wife</code> / <code>husband</code> の2択</td>
+            <td>妻専用connector token</td>
+            <td>妻Muse → Workers</td>
+            <td>妻MuseのSecure Credentials Store。D1にはハッシュ</td>
+            <td>妻Museだけ</td>
           </tr>
           <tr>
-            <td><code>connector_tokens</code></td>
-            <td>個人Muse用トークンのハッシュ</td>
-            <td><code>token_hash</code><br><code>revoked_at</code><br><code>last_used_at</code></td>
-            <td>鍵の台帳。平文ではなく指紋だけ保存する</td>
+            <td>夫専用connector token</td>
+            <td>夫Muse → Workers</td>
+            <td>夫MuseのSecure Credentials Store。D1にはハッシュ</td>
+            <td>夫Museだけ</td>
           </tr>
           <tr>
-            <td><code>share_topics</code></td>
-            <td>議題本文と承認状態</td>
-            <td><code>status</code><br><code>content_hash</code><br><code>approval_token_hash</code><br><code>idempotency_key</code></td>
-            <td>共有候補の保管庫。状態によって夫婦共有Botへの露出が決まる</td>
+            <td><code>CENTRAL_API_KEY</code></td>
+            <td>管理コマンド → Workersのcentral API</td>
+            <td>Workers secret。管理者のローカル環境では <code>.dev.vars</code> または環境変数</td>
+            <td>渡さない</td>
           </tr>
           <tr>
-            <td><code>audit_logs</code></td>
-            <td>誰がいつ何をしたかの操作履歴</td>
-            <td><code>actor_type</code><br><code>action</code><br><code>target_id</code></td>
-            <td>防犯カメラ。ただし本文やトークンは写さない</td>
+            <td><code>DIFY_API_KEY</code></td>
+            <td>Workers → Dify</td>
+            <td>Workers secret</td>
+            <td>渡さない</td>
+          </tr>
+          <tr>
+            <td><code>LINE_CHANNEL_SECRET</code></td>
+            <td>LINE webhook署名の検証</td>
+            <td>Workers secret</td>
+            <td>渡さない</td>
+          </tr>
+          <tr>
+            <td><code>LINE_CHANNEL_ACCESS_TOKEN</code></td>
+            <td>Workers → LINE Messaging API</td>
+            <td>Workers secret</td>
+            <td>渡さない</td>
+          </tr>
+          <tr>
+            <td>approval token</td>
+            <td>本人ブラウザ → Workersの承認ページ</td>
+            <td>D1にはハッシュ。URLは初回応答にだけ返す</td>
+            <td>URLは本人へ見せるが自動送信しない</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="note">スキーマの一次情報は <code>migrations/0001_init.sql</code>。D1にはpendingも保存されますが、夫婦共有BotはD1へ直接アクセスせず、必ずWorkers経由でapprovedだけを読みます。</p>
+    <p>認証の考え方は単純です。個人Museは個人トークンだけを持ち、central APIやDifyやLINEの鍵は持ちません。管理者コマンドはcentralキーを使います。WorkersはDifyキーとLINEキーをsecretとして保持し、必要な通信の内部でだけ使います。</p>
+    <p class="note"><code>.dev.vars</code> はGit管理対象外です。実際のsecretはGitにもチャットにも貼りません。</p>
   </section>
 
   <section id="sec-8">
-    <h2><span class="sec-no">8</span>Cloudflareとリポジトリ運用</h2>
-    <p>インフラは「Cloudflareダッシュボードを手で触った結果」ではなく、リポジトリ内の設定を正にする方針です。迷ったら次の対応表を見るとよいです。</p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>ファイル / ディレクトリ</th><th>役割</th><th>初心者向けの意味</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>src/</code></td><td>Workers API本体</td><td>実際に動くサーバーコード</td></tr>
-          <tr><td><code>migrations/</code></td><td>D1スキーマ</td><td>データベースの机の形を作るSQL</td></tr>
-          <tr><td><code>wrangler.jsonc</code></td><td>Worker名、D1バインディング、公開URL、必要secret名</td><td>Cloudflare設定の設計図。秘密値そのものは入れない</td></tr>
-          <tr><td><code>scripts/bootstrap-cloudflare.mjs</code></td><td>D1確認・migration・secret確認・deploy・smoke test</td><td>Cloudflare環境を再現する自動セットアップ</td></tr>
-          <tr><td><code>scripts/smoke-remote.mjs</code></td><td>公開APIの健全性確認</td><td>デプロイ後に「本当に動くか」を叩いて確認</td></tr>
-          <tr><td><code>scripts/create-connector-token.mjs</code></td><td>妻・夫用トークン発行</td><td>平文は一度だけ表示。MuseのSecure Credentials Storeへ入れる</td></tr>
-          <tr><td><code>test/share-topics.test.ts</code></td><td>統合テスト</td><td>プライバシー不変条件が壊れていないか確認する</td></tr>
-          <tr><td><code>prompts/</code></td><td>Muse・夫婦共有Botのプロンプト</td><td>AIの振る舞いルール。サーバー側の強制力ではない</td></tr>
-          <tr><td><code>docs/</code></td><td>設計・運用ドキュメント</td><td>なぜこう作ったかの意図を残す場所</td></tr>
-        </tbody>
-      </table>
+    <h2><span class="sec-no">8</span>要約とTODOの流れ</h2>
+    <p>アジェンダ生成以外に、ミーティング中の整理と、合意したTODOの保存もあります。こちらは今のところ管理者がMacからコマンドで実行します。</p>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="flow-step">
+          <span class="who">管理者のMac</span>
+          <span class="what"><code>npm run meeting:admin -- chat --task facilitate ...</code> を実行します。内部的にはcentralキーで <code>POST /v1/central/dify/chat</code> を呼びます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ centralキー認証</span></div>
+        <div class="flow-step">
+          <span class="who">Workers</span>
+          <span class="what">対象月のapproved議題をD1から読み、<code>topics_json</code> としてDifyへ渡します。Dify応答はactiveなLINEグループにも投稿されます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ ミーティング後</span></div>
+        <div class="flow-step">
+          <span class="who">管理者のMac</span>
+          <span class="what"><code>npm run meeting:admin -- summarize --conversation-id ...</code> を実行します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ Difyで合意事項JSONを生成</span></div>
+        <div class="flow-step">
+          <span class="who">Workers</span>
+          <span class="what">Difyの回答がJSONか、期待したschemaかを検査します。通った合意事項だけをD1の <code>action_items</code> へupsertします。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 件数と概要をLINE通知</span></div>
+        <div class="flow-step">
+          <span class="who">個人Muse</span>
+          <span class="what">週次リマインドでは <code>GET /v1/action-items</code> で自分担当または双方担当のTODOを確認します。本人が完了を明示した時だけ <code>POST /v1/action-items/:id/complete</code> を使います。</span>
+        </div>
+      </div>
     </div>
-    <p>よく使うコマンドは次の4つです。</p>
-    <ul>
-      <li><b><code>npm run typecheck</code>:</b> TypeScriptの型エラーがないか確認する。</li>
-      <li><b><code>npm test</code>:</b> プライバシー分離や承認フローの統合テストを実行する。</li>
-      <li><b><code>npm run bootstrap</code>:</b> CloudflareのD1・secret・deploy・公開確認を冪等に実行する。</li>
-      <li><b><code>npm run smoke:remote</code>:</b> 公開中APIのhealth/OpenAPI/llms.txtなどを確認する。</li>
-    </ul>
-    <p>現在の公開ホストは <code>https://fufu-enman-api.kan-kan19980928.workers.dev</code> です。これはPoC用の <code>workers.dev</code> URLで、本番では独自ドメイン化が推奨されています。</p>
+    <p>DifyはTODOの永続的な保存先ではありません。Difyのmemoryは同じconversation内の文脈を保つためのもので、TODOの永続管理には使いません。TODOの永続的な保存先はD1の <code>action_items</code> です。</p>
   </section>
 
   <section id="sec-9">
-    <h2><span class="sec-no">9</span>実装状況と今後</h2>
-    <div class="verdict-grid">
-      <div class="verdict-card">
-        <h3>Phase 1〜2 <span class="pill ok">実装済み</span></h3>
-        <p>個人Muse向けAPI、ブラウザ承認、D1永続化、夫婦共有Bot向けapproved読み取りAPI、監査ログ、統合テスト、Cloudflare bootstrapが入っています。</p>
-      </div>
-      <div class="verdict-card">
-        <h3>Phase 3 <span class="pill ops">未実装</span></h3>
-        <p>Dify夫婦共有Bot連携。approved議題の統合、優先順位付け、アジェンダ生成を担う予定です。</p>
-      </div>
-      <div class="verdict-card">
-        <h3>Phase 4 <span class="pill ops">未実装</span></h3>
-        <p>LINE Webhookと通知。夫婦共有Botとの対話専用で、個人Botの相談内容は送りません。</p>
-      </div>
-      <div class="verdict-card">
-        <h3>Phase 5〜6 <span class="pill ops">未実装</span></h3>
-        <p>Google Calendar連携と月次自動化。生理周期などの機微情報は夫婦共有Botへ送らず、候補日だけを扱う方針です。</p>
-      </div>
-    </div>
-    <p>ここで大事なのは、「夫婦共有Bot用の読み取りAPIがある」ことと「Dify夫婦共有Bot本体がもう動いている」ことは別だという点です。現在は前者だけができています。</p>
-  </section>
-
-  <section id="sec-10">
-    <h2><span class="sec-no">10</span>よくある勘違い</h2>
+    <h2><span class="sec-no">9</span>起動と障害時の見方</h2>
+    <p>このシステムは「常時動くクラウド側」と「生成時に必要なMac側」に分かれています。どちらで止まっているかを分けると、調べる場所を絞れます。</p>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>勘違い</th><th>実際</th><th>理由</th></tr>
+          <tr><th>領域</th><th>必要なもの</th><th>止まると起きること</th></tr>
         </thead>
         <tbody>
           <tr>
-            <td><code>POST /v1/share-topics</code> したら共有された</td>
-            <td>まだpending。共有されていない</td>
-            <td>共有にはブラウザ承認が必要だから</td>
+            <td>クラウド側</td>
+            <td>Cloudflare Workers、D1、LINE platform</td>
+            <td>API全般、webhook受付、議題登録が止まる</td>
           </tr>
           <tr>
-            <td><code>approval_url</code> が返った=承認済み</td>
-            <td>URLは確認ページへの入り口にすぎない</td>
-            <td>本人がチェックしてPOSTするまで状態はpending</td>
+            <td>Mac側</td>
+            <td>Docker Desktop、Dify CE、Ollama、Tailscale Funnel</td>
+            <td>議題登録はできても、Difyを使うアジェンダ生成や要約が失敗する</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Mac側の起動順は次のように考えると分かりやすいです。</p>
+    <div class="flow-wrap">
+      <div class="flow">
+        <div class="flow-step">
+          <span class="who">Mac再起動後</span>
+          <span class="what">まずユーザーがログインします。ログインしないとDocker Desktop、Ollama、Tailscaleが上がらない運用です。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ ログイン</span></div>
+        <div class="flow-step">
+          <span class="who">Docker Desktop</span>
+          <span class="what">自動起動します。Dify CEのコンテナは <code>restart: always</code> で戻ります。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 並行して起動</span></div>
+        <div class="flow-step">
+          <span class="who">Ollama</span>
+          <span class="what">LaunchAgentが <code>ollama serve</code> を起動し、<code>0.0.0.0:11434</code> で待ち受けます。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ 並行して起動</span></div>
+        <div class="flow-step">
+          <span class="who">Tailscale Funnel</span>
+          <span class="what"><code>/v1</code> を <code>localhost:8080/v1</code> へproxyする公開用の通信経路を提供します。</span>
+        </div>
+        <div class="flow-arrow"><span>↓ AC電源接続時</span></div>
+        <div class="flow-step">
+          <span class="who">caffeinate</span>
+          <span class="what">LaunchAgentが <code>caffeinate -s</code> を動かし、Macがスリープしないようにします。</span>
+        </div>
+      </div>
+    </div>
+
+    <p>確認には次のコマンドを使えます。secretは表示されません。</p>
+    <ul class="command-list">
+      <li><code>docker ps</code>: Dify関連コンテナが上がっているか。</li>
+      <li><code>curl http://localhost:11434/api/tags</code>: Ollamaが応答し、モデルがあるか。</li>
+      <li><code>/Applications/Tailscale.app/Contents/MacOS/Tailscale funnel status</code>: <code>/v1</code> のproxyが有効か。</li>
+      <li><code>curl https://fufu-enman-api.kan-kan19980928.workers.dev/health</code>: Cloudflare Workersが応答するか。</li>
+    </ul>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>症状</th><th>まず疑う場所</th><th>理由</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>/agenda</code> を送っても何も返らない</td>
+            <td>LINEグループのactive状態、コマンド形式、レート制限、Workers logs</td>
+            <td>activeでないグループのコマンドは無視されます。5分間に3件を超えた場合も実行されません</td>
           </tr>
           <tr>
-            <td>賢いAIなら承認も代行できる</td>
-            <td>設計上はさせない</td>
-            <td>Muse向けOpenAPIに承認操作を出していない。人間の明示操作を残すため</td>
+            <td>監査ログに <code>dify_timeout</code> またはDify系エラー</td>
+            <td>Macのスリープ、ログイン状態、Docker、Ollama、Tailscale Funnel</td>
+            <td>WorkersとLINEは生きていても、Mac側の生成経路だけ止まっている可能性があります</td>
           </tr>
           <tr>
-            <td>D1にpendingがあるなら夫婦共有Botも読める</td>
-            <td>夫婦共有BotはD1へ直接行かず、Workers経由でapprovedだけ読む</td>
-            <td>読み取り口のSQLが <code>status='approved'</code> に限定されている</td>
+            <td><code>line_not_configured</code></td>
+            <td>Workers secretの <code>LINE_CHANNEL_ACCESS_TOKEN</code></td>
+            <td>LINE送信に必要なsecretが未登録です</td>
           </tr>
           <tr>
-            <td>妻と夫で同じトークンを使う</td>
-            <td>別トークン</td>
-            <td>トークンから本人を特定し、自分の議題だけに制限するため</td>
+            <td><code>no_active_line_group</code></td>
+            <td><code>npm run line:admin -- list</code> のactive表示</td>
+            <td>グループは検出済みでも、明示的にactive化されていません</td>
           </tr>
           <tr>
-            <td>承認後に内容を編集できる</td>
-            <td>編集APIはない</td>
-            <td>承認した内容と夫婦共有Botが読む内容の不一致を防ぐため</td>
-          </tr>
-          <tr>
-            <td>監査ログに相談内容が残る</td>
-            <td>残らない</td>
-            <td>監査には操作種別と対象IDだけを保存し、本文・トークン・承認URLを保存しない設計</td>
+            <td>Dify管理画面が外部から開けない</td>
+            <td>仕様どおりかを確認</td>
+            <td>公開しているのは <code>/v1</code> だけです。管理画面は <code>localhost:8080</code> で使います</td>
           </tr>
         </tbody>
       </table>
     </div>
   </section>
 
+  <section id="sec-10">
+    <h2><span class="sec-no">10</span>デプロイと設定の管理</h2>
+    <p>このプロジェクトでは、CloudflareダッシュボードやDifyコンソールの手編集を正にしません。Gitリポジトリ内のファイルを正にして、スクリプトで反映します。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>対象</th><th>source of truth</th><th>反映方法</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Workers API</td>
+            <td><code>src/</code> のTypeScriptコード</td>
+            <td><code>npm run bootstrap</code> または <code>npm run deploy</code></td>
+          </tr>
+          <tr>
+            <td>Worker名、公開URL、D1バインディング、Dify接続先</td>
+            <td><code>wrangler.jsonc</code></td>
+            <td>変更後にbootstrap/deploy</td>
+          </tr>
+          <tr>
+            <td>D1スキーマ</td>
+            <td><code>migrations/</code></td>
+            <td>bootstrap時のremote migration</td>
+          </tr>
+          <tr>
+            <td>Difyアプリ構造</td>
+            <td><code>dify/shared-couple-agent.template.yml</code></td>
+            <td>DSLをbuildしてimport/publish</td>
+          </tr>
+          <tr>
+            <td>夫婦共有Botの振る舞い</td>
+            <td><code>prompts/shared-couple-agent.md</code></td>
+            <td>build時にDSLへ埋め込む</td>
+          </tr>
+          <tr>
+            <td>LINEグループのactive状態</td>
+            <td>D1の <code>line_targets</code></td>
+            <td><code>npm run line:admin -- activate/deactivate</code></td>
+          </tr>
+          <tr>
+            <td>secretの値</td>
+            <td>Workers secretまたはMuse Secure Credentials Store</td>
+            <td>Gitへは入れない。必要なsecret名だけリポジトリで管理</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>セルフホスト用のDify DSLは、次のようにproviderとmodelを差し替えて作ります。</p>
+    <ul class="command-list">
+      <li><code>node scripts/build-dify-dsl.mjs --provider langgenius/ollama/ollama --model swallow-qwen3:8b --out dist/dify/shared-couple-agent.selfhost.yml</code></li>
+    </ul>
+    <p>現在の <code>wrangler.jsonc</code> では、<code>DIFY_API_BASE_URL</code> がTailscale FunnelのURLを指しています。この1行がWorkersの向き先をDify CloudではなくMac上のDify CEへ変えています。</p>
+  </section>
+
   <section id="sec-11">
-    <h2><span class="sec-no">11</span>ソースコードの読み方</h2>
-    <p>全部を一気に読む必要はありません。次の順番なら、設計意図→データ形→入口→状態遷移→証拠、の順に理解できます。</p>
-    <ol class="numbered">
-      <li><b><code>README.md</code>:</b> 実装済み・未実装・最重要不変条件を先に掴む。</li>
-      <li><b><code>docs/architecture.md</code>:</b> 論理構成と共有ライフサイクルの設計意図を読む。</li>
-      <li><b><code>migrations/0001_init.sql</code>:</b> どのデータがどのテーブルに入るかを見る。</li>
-      <li><b><code>src/validation.ts</code>:</b> Museから受け付ける入力が5項目だけであることを確認する。</li>
-      <li><b><code>src/auth.ts</code>:</b> Bearerトークンがどう本人特定に変わるかを見る。</li>
-      <li><b><code>src/app.ts</code>:</b> APIルート、pending作成、承認、取消し、夫婦共有Bot読み取りの本体を読む。</li>
-      <li><b><code>src/approval.ts</code>:</b> 本人が見る確認ページに何が書かれているかを確認する。</li>
-      <li><b><code>src/openapi.ts</code>:</b> Museに公開する操作と禁止ルールを確認する。</li>
-      <li><b><code>test/share-topics.test.ts</code>:</b> 実際に11件のテストで何が保証されているかを見る。</li>
-    </ol>
-    <p>混乱したときは、次の1文に戻ると整理しやすいです。</p>
-    <div class="verdict">
-      <span class="verdict-label">一行メンタルモデル</span>
-      <p class="answer">個人Museは「下書きを出せるだけ」、Workersは「門番」、D1は「台帳」、ブラウザ承認は「本人の判子」、夫婦共有Botは「承認済みだけを読む調整役」。</p>
+    <h2><span class="sec-no">11</span>よくある勘違い</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>勘違い</th><th>実際の動き</th><th>理由</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Museが共有ボタンまで自動で押す</td>
+            <td>Museは下書き作成だけ。承認は本人のブラウザ操作</td>
+            <td>AIの自己申告では本人の同意を証明できないため</td>
+          </tr>
+          <tr>
+            <td>pendingも夫婦共有Botが読める</td>
+            <td>読めるのはapprovedだけ</td>
+            <td>WorkersがSQLで <code>status = 'approved'</code> に限定するため</td>
+          </tr>
+          <tr>
+            <td>LINEのメッセージが全部Difyへ送られる</td>
+            <td>送られない。<code>/agenda</code> の判定だけをメモリ上で行う</td>
+            <td>自由入力を夫婦共有Botへ渡す設計にしていないため</td>
+          </tr>
+          <tr>
+            <td>Difyが直接D1を読む</td>
+            <td>読まない。Workersがapprovedだけを選んでDifyへ渡す</td>
+            <td>Difyにデータベース全体を読む権限を持たせないため</td>
+          </tr>
+          <tr>
+            <td>Dify Cloudへデータが行っている</td>
+            <td>現在の本番ではMac上のDify CEへ行く</td>
+            <td><code>DIFY_API_BASE_URL</code> がTailscale Funnel経由のローカルDifyを指しているため</td>
+          </tr>
+          <tr>
+            <td>アジェンダは毎月自動で作られる</td>
+            <td>現時点では <code>/agenda</code> または管理者コマンドで始める</td>
+            <td>Workers側の月次cronは未実装</td>
+          </tr>
+          <tr>
+            <td>監査ログに議題本文が残る</td>
+            <td>残らない</td>
+            <td>監査には操作種別、対象ID、件数などのメタデータだけを保存するため</td>
+          </tr>
+          <tr>
+            <td>Macが落ちると全部使えない</td>
+            <td>Cloudflare上のAPIとD1は動くが、Dify生成は失敗する</td>
+            <td>生成基盤だけがMac上にあるため</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
+  <section id="sec-12">
+    <h2><span class="sec-no">12</span>ソースコードの読み方</h2>
+    <p>全体を一度に読む必要はありません。通信の流れに沿って次の順で読むと追いやすいです。</p>
+    <ol class="numbered">
+      <li><b><code>README.md</code>:</b> 実装済みの機能とプライバシー不変条件を確認する。</li>
+      <li><b><code>docs/architecture.md</code>:</b> 個人領域と共有領域を分ける設計意図を確認する。</li>
+      <li><b><code>src/app.ts</code>:</b> APIルート、承認、LINE webhook、Dify呼び出し、TODO保存の本体を読む。</li>
+      <li><b><code>src/auth.ts</code>:</b> Bearerトークンから本人を特定する処理を読む。</li>
+      <li><b><code>src/dify.ts</code>:</b> DifyへのPOST、300秒タイムアウト、thinkタグ除去を読む。</li>
+      <li><b><code>src/line.ts</code>:</b> LINE署名検証、push送信、<code>/agenda</code> 判定を読む。</li>
+      <li><b><code>migrations/</code>:</b> D1にどのテーブルがあるかを確認する。</li>
+      <li><b><code>wrangler.jsonc</code>:</b> Worker名、公開URL、D1バインディング、Dify接続先を確認する。</li>
+      <li><b><code>dify/shared-couple-agent.template.yml</code>:</b> Start、LLM、Answerのchatflowを確認する。</li>
+      <li><b><code>prompts/shared-couple-agent.md</code>:</b> 夫婦共有Botに課した創作防止ルールを確認する。</li>
+      <li><b><code>docs/dify.md</code>:</b> セルフホストDify、Ollama、Tailscale Funnelの運用詳細を確認する。</li>
+      <li><b><code>docs/line.md</code>:</b> LINEグループのactive化と <code>/agenda</code> の運用を確認する。</li>
+    </ol>
+    <p>迷ったときは次の順で質問を分解してください。</p>
+    <ul>
+      <li>誰が始めた通信か。</li>
+      <li>どの鍵で認証しているか。</li>
+      <li>データはどこへ送られるか。</li>
+      <li>どこに保存されるか。</li>
+      <li>誰が承認またはactive化したか。</li>
+    </ul>
+  </section>
+
   <footer>
-    作成日: 2026-12-11 · 対象: <a href="https://github.com/bby-kanta/fufu-enman-bot">github.com/bby-kanta/fufu-enman-bot</a> の <code>main</code>（commit <code>d3d643a</code> 時点） · 主な参照: <code>README.md</code>, <code>docs/architecture.md</code>, <code>docs/security.md</code>, <code>docs/api.md</code>, <code>migrations/0001_init.sql</code>, <code>src/app.ts</code>, <code>src/auth.ts</code>, <code>src/openapi.ts</code>, <code>test/share-topics.test.ts</code>
+    作成日: 2026-12-20 · 対象: <a href="https://github.com/bby-kanta/fufu-enman-bot">github.com/bby-kanta/fufu-enman-bot</a> の <code>main</code>（commit <code>a4d1632</code> 時点） · 主な参照: <code>README.md</code>, <code>docs/architecture.md</code>, <code>docs/security.md</code>, <code>docs/dify.md</code>, <code>docs/line.md</code>, <code>docs/action-items.md</code>, <code>wrangler.jsonc</code>, <code>src/app.ts</code>, <code>src/dify.ts</code>, <code>src/line.ts</code>, <code>migrations/</code>
   </footer>
 </main>
 </div>
