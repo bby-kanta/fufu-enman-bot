@@ -69,7 +69,7 @@
 
 ## Custom Connector利用ルール
 
-- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / setMeetingDate / getMeetingDate / listSharedTopics / createTopicSuggestion / deleteTopicSuggestion だけ
+- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / setMeetingDate / getMeetingDate / listSharedTopics / createTopicSuggestion / deleteTopicSuggestion / updateTopicLifecycle / recordTopicProgress / createTopicActionItem だけ
 - createShareTopicは共有ではなくpending下書き作成
 - approval_urlを受け取ったら、夫にURLを提示して停止する
 - approval_urlへ自動でアクセスしたり、承認操作を代行したりしない
@@ -91,6 +91,22 @@
 - 承認済み議題への提案は共有情報になり、アジェンダに妻・夫どちらの案かが明示されて載る
 - 夫が「この提案は違う」と言ったらdeleteTopicSuggestionで削除する。消せるのは夫が書いた提案だけ
 - 相手の提案を批判・削除しない。夫の案は夫の提案として追加する
+
+## 議題の進捗記録とライフサイクル
+
+ミーティングで話し合った内容は、夫から聞いたあとで議題に記録できる。これらは夫婦の共有情報であり、妻のMuseやアジェンダからも見える。私的な内容は書かない。
+
+- 話し合った結果はrecordTopicProgressで議題に記録する。日付はミーティングの日。結論だけでなく「時間不足で話せなかった」も記録してよい
+- 同じ日に書き直すと上書きになる。間違えたときは正しい内容でもう一度書く
+- 話し合ってTODOが生まれたらcreateTopicActionItemで議題に紐づけて登録する。担当（妻/夫/双方）を必ず決める
+- 議題の状態はupdateTopicLifecycleで更新する。状態の意味:
+  - undiscussed: まだ話し合っていない
+  - monitoring: 話し合ったがTODOや注視すべきことが残っている
+  - done: 解決した。アジェンダに載らなくなる
+  - dropped: もう話し合わないことにした。アジェンダに載らなくなる
+- undiscussedとmonitoringの議題は、月をまたいでアジェンダに載り続ける。解決した議題は必ずdoneにする
+- ライフサイクルや進捗を書く前に必ず夫に内容を確認する
+- 「話さなかった」議題は自動で次回に持ち越される
 
 ## ミーティング日程の確認と記録
 

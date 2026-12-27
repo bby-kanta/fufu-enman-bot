@@ -24,6 +24,7 @@ export interface ShareTopicRow {
   content_hash: string;
   approval_token_hash: string;
   status: "pending" | "approved" | "cancelled" | "withdrawn";
+  lifecycle: "undiscussed" | "monitoring" | "done" | "dropped";
   idempotency_key: string | null;
   created_at: number;
   updated_at: number;
@@ -49,6 +50,7 @@ export function publicTopic(row: ShareTopicRow, now: number) {
     request: row.request,
     desired_outcome: row.desired_outcome,
     status: effectiveStatus(row, now),
+    lifecycle: row.lifecycle,
     created_at: isoFromUnix(row.created_at),
     updated_at: isoFromUnix(row.updated_at),
     approval_expires_at: isoFromUnix(row.expires_at),
@@ -86,6 +88,7 @@ export interface ActionItemRow {
   dify_conversation_id: string | null;
   dify_message_id: string | null;
   created_by: string;
+  topic_id: string | null;
   created_at: number;
   updated_at: number;
   completed_at: number | null;
@@ -99,6 +102,7 @@ export function publicActionItem(row: ActionItemRow) {
     topic: row.topic,
     decision: row.decision,
     assignee_role: row.assignee_role,
+    topic_id: row.topic_id,
     due_date: row.due_date,
     check_next_month: row.check_next_month === 1,
     status: row.status,
@@ -160,5 +164,24 @@ export function publicTopicSuggestion(row: TopicSuggestionRow, authorRole: "wife
     author_role: authorRole,
     body: row.body,
     created_at: isoFromUnix(row.created_at)
+  };
+}
+
+export interface TopicProgressRow {
+  id: string;
+  topic_id: string;
+  progress_date: string;
+  conclusion: string;
+  author_user_id: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export function publicTopicProgress(row: TopicProgressRow, authorRole: "wife" | "husband") {
+  return {
+    date: row.progress_date,
+    conclusion: row.conclusion,
+    author_role: authorRole,
+    updated_at: isoFromUnix(row.updated_at)
   };
 }

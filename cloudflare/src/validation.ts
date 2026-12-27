@@ -58,6 +58,29 @@ export const topicSuggestionInputSchema = z
   })
   .strict();
 
+export const topicLifecycleSchema = z.enum(["undiscussed", "monitoring", "done", "dropped"]);
+
+export const topicLifecycleInputSchema = z
+  .object({
+    lifecycle: topicLifecycleSchema
+  })
+  .strict();
+
+export const topicProgressInputSchema = z
+  .object({
+    date: cycleDateSchema.optional(),
+    conclusion: z.string().trim().min(1).max(1000)
+  })
+  .strict();
+
+export const topicActionItemInputSchema = z
+  .object({
+    decision: z.string().trim().min(1).max(500),
+    assignee_role: z.enum(["wife", "husband", "both"]),
+    due_date: cycleDateSchema.nullish()
+  })
+  .strict();
+
 export const failDifyJobInputSchema = z
   .object({
     error: boundedText(500)

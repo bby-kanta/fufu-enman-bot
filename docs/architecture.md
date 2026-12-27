@@ -120,4 +120,4 @@ LINEは夫婦共有Botとの限定的な対話・通知専用です。夫婦グ�
 
 ### Google Calendar
 
-カレンダー連携はPhase 5で行います。生理周期は妻専用のowner-scopedデータとして中央D1に保存され（夫・共有Botからは構造上到達不可）、候補日の計算は `GET /v1/cycle-candidates` がサーバ側で行います。決定した日程は共有情報として `PUT /v1/meeting-schedule` で記録され、LINEグループへの自動投稿と `/when` コマンドでの照会ができます。 議題にはMuse経由で事前の提案（suggestions）を添えられ、承認済み議題は夫婦双方のMuseから読めて提案も付けられます。提案はauthor_role付きでアジェンダ生成に含まれます。
+カレンダー連携はPhase 5で行います。生理周期は妻専用のowner-scopedデータとして中央D1に保存され（夫・共有Botからは構造上到達不可）、候補日の計算は `GET /v1/cycle-candidates` がサーバ側で行います。決定した日程は共有情報として `PUT /v1/meeting-schedule` で記録され、LINEグループへの自動投稿と `/when` コマンドでの照会ができます。 議題にはMuse経由で事前の提案（suggestions）を添えられ、承認済み議題は夫婦双方のMuseから読めて提案も付けられます。提案はauthor_role付きでアジェンダ生成に含まれます。 議題にはライフサイクル（undiscussed/monitoring/done/dropped）があり、activeな議題は月をまたいでアジェンダに載り続けます。話し合いの結論は日付単位でtopic_progressにupsert記録され、TODOはaction_itemsがtopic_idで議題に紐づきます（Museからの直接作成と、従来の要約自動抽出の両方が同じテーブルに入ります）。

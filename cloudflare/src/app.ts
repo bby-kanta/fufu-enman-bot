@@ -9,10 +9,12 @@ import {
   publicCycleRecord,
   publicMeetingSchedule,
   publicTopic,
+  publicTopicProgress,
   publicTopicSuggestion,
   type ActionItemRow,
   type CycleRecordRow,
   type MeetingScheduleRow,
+  type TopicProgressRow,
   type TopicSuggestionRow,
   type AuthUser,
   type ShareTopicRow
@@ -42,6 +44,9 @@ import {
   meetingScheduleInputSchema,
   meetingSummarySchema,
   monthQuerySchema,
+  topicActionItemInputSchema,
+  topicLifecycleInputSchema,
+  topicProgressInputSchema,
   topicSuggestionInputSchema,
   shareTopicInputSchema
 } from "./validation.js";
@@ -196,7 +201,7 @@ async function transitionApprovalToken(
 
 async function approvedTopicRows(db: D1Database, month: string | undefined, limit = 100): Promise<ShareTopicRow[]> {
   const params: unknown[] = [];
-  let sql = "SELECT * FROM share_topics WHERE status = 'approved'";
+  let sql = "SELECT * FROM share_topics WHERE status = 'approved' AND lifecycle IN ('undiscussed', 'monitoring')";
   if (month) {
     sql += " AND month_key = ?";
     params.push(month);
@@ -230,10 +235,68 @@ async function suggestionsByTopicIds(db: D1Database, topicIds: string[]): Promis
   return grouped;
 }
 
-async function centralTopicsWithSuggestions(db: D1Database, rows: ShareTopicRow[], now: number) {
-  const topics = rows.map((row) => centralTopic(row, now));
-  const suggestions = await suggestionsByTopicIds(db, rows.map((row) => row.id));
-  return topics.map((topic) => ({ ...topic, suggestions: suggestions.get(topic.id) ?? [] }));
+async function progressByTopicIds(db: D1Database, topicIds: string[]): Promise<Map<string, ReturnType<typeof publicTopicProgress>[]>> {
+  const grouped = new Map<string, ReturnType<typeof publicTopicProgress>[]>();
+  if (topicIds.length === 0) return grouped;
+  const placeholders = topicIds.map(() => "?").join(",");
+  const result = await db
+    .prepare(
+      `SELECT p.*, u.role AS author_role FROM topic_progress p
+       JOIN users u ON u.id = p.author_user_id
+       WHERE p.topic_id IN (${placeholders})
+       ORDER BY p.progress_date ASC`
+    )
+    .bind(...topicIds)
+    .all<TopicProgressRow & { author_role: "wife" | "husband" }>();
+  for (const row of result.results ?? []) {
+    const list = grouped.get(row.topic_id) ?? [];
+    list.push(publicTopicProgress(row, row.author_role));
+    grouped.set(row.topic_id, list);
+  }
+  return grouped;
+}
+
+async function actionItemsByTopicIds(db: D1Database, topicIds: string[]): Promise<Map<string, ReturnType<typeof publicActionItem>[]>> {
+  const grouped = new Map<string, ReturnType<typeof publicActionItem>[]>();
+  if (topicIds.length === 0) return grouped;
+  const placeholders = topicIds.map(() => "?").join(",");
+  const result = await db
+    .prepare(`SELECT * FROM action_items WHERE topic_id IN (${placeholders}) ORDER BY created_at ASC`)
+    .bind(...topicIds)
+    .all<ActionItemRow>();
+  for (const row of result.results ?? []) {
+    if (!row.topic_id) continue;
+    const list = grouped.get(row.topic_id) ?? [];
+    list.push(publicActionItem(row));
+    grouped.set(row.topic_id, list);
+  }
+  return grouped;
+}
+
+interface TopicDetailMaps {
+  suggestions: Map<string, ReturnType<typeof publicTopicSuggestion>[]>;
+  progress: Map<string, ReturnType<typeof publicTopicProgress>[]>;
+  actionItems: Map<string, ReturnType<typeof publicActionItem>[]>;
+}
+
+async function topicDetailMaps(db: D1Database, topicIds: string[]): Promise<TopicDetailMaps> {
+  const [suggestions, progress, actionItems] = await Promise.all([
+    suggestionsByTopicIds(db, topicIds),
+    progressByTopicIds(db, topicIds),
+    actionItemsByTopicIds(db, topicIds)
+  ]);
+  return { suggestions, progress, actionItems };
+}
+
+async function centralTopicsWithDetails(db: D1Database, rows: ShareTopicRow[], now: number) {
+  const topics = rows.map((row) => ({ ...centralTopic(row, now), lifecycle: row.lifecycle }));
+  const details = await topicDetailMaps(db, rows.map((row) => row.id));
+  return topics.map((topic) => ({
+    ...topic,
+    suggestions: details.suggestions.get(topic.id) ?? [],
+    progress: details.progress.get(topic.id) ?? [],
+    action_items: details.actionItems.get(topic.id) ?? []
+  }));
 }
 
 function canViewShareTopic(user: AuthUser, row: ShareTopicRow, now: number): boolean {
@@ -432,8 +495,8 @@ interface DifyJobRow {
 
 async function enqueueLineAgendaJob(env: Env, target: LineTargetRow): Promise<string> {
   const month = currentJapanMonthKey();
-  const rows = await approvedTopicRows(env.DB, month);
-  const topicsJson = JSON.stringify(await centralTopicsWithSuggestions(env.DB, rows, unixNow()));
+  const rows = await approvedTopicRows(env.DB, undefined);
+  const topicsJson = JSON.stringify(await centralTopicsWithDetails(env.DB, rows, unixNow()));
   const jobId = randomId("job");
   const now = unixNow();
   await env.DB.prepare(
@@ -672,7 +735,7 @@ export function createApp() {
     return c.json({
       role: user.role,
       display_name: user.display_name,
-      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem", "recordCycle", "listMyCycleRecords", "deleteMyCycleRecord", "getMeetingCandidates", "setMeetingDate", "getMeetingDate", "listSharedTopics", "createTopicSuggestion", "deleteTopicSuggestion"],
+      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem", "recordCycle", "listMyCycleRecords", "deleteMyCycleRecord", "getMeetingCandidates", "setMeetingDate", "getMeetingDate", "listSharedTopics", "createTopicSuggestion", "deleteTopicSuggestion", "updateTopicLifecycle", "recordTopicProgress", "createTopicActionItem"],
       privacy: {
         can_read_partner_topics: false,
         central_bot_reads_only_approved_topics: true
@@ -816,12 +879,14 @@ export function createApp() {
       .bind(user.id, MAX_TOPICS_PER_USER)
       .all<ShareTopicRow>();
     const rows = result.results ?? [];
-    const suggestions = await suggestionsByTopicIds(c.env.DB, rows.map((row) => row.id));
+    const details = await topicDetailMaps(c.env.DB, rows.map((row) => row.id));
     return c.json({
       topics: rows.map((row) => ({
         ...publicTopic(row, now),
         visible_to_central_bot: row.status === "approved",
-        suggestions: suggestions.get(row.id) ?? []
+        suggestions: details.suggestions.get(row.id) ?? [],
+        progress: details.progress.get(row.id) ?? [],
+        action_items: details.actionItems.get(row.id) ?? []
       }))
     });
   });
@@ -838,11 +903,13 @@ export function createApp() {
     }
     const rows = await approvedTopicRows(c.env.DB, monthQuery);
     const now = unixNow();
-    const suggestions = await suggestionsByTopicIds(c.env.DB, rows.map((row) => row.id));
+    const details = await topicDetailMaps(c.env.DB, rows.map((row) => row.id));
     return c.json({
       topics: rows.map((row) => ({
         ...publicTopic(row, now),
-        suggestions: suggestions.get(row.id) ?? []
+        suggestions: details.suggestions.get(row.id) ?? [],
+        progress: details.progress.get(row.id) ?? [],
+        action_items: details.actionItems.get(row.id) ?? []
       })),
       privacy: {
         approved_only: true,
@@ -933,6 +1000,197 @@ export function createApp() {
     return c.json({ deleted: true });
   });
 
+  app.put("/v1/share-topics/:id/lifecycle", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:lifecycle-write`, 20, 60_000)) {
+      return problem(c, 429, "too many lifecycle requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = topicLifecycleInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+
+    const now = unixNow();
+    const topic = await c.env.DB
+      .prepare("SELECT * FROM share_topics WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<ShareTopicRow>();
+    if (!topic || !canViewShareTopic(user, topic, now)) {
+      return problem(c, 404, "share topic not found");
+    }
+    if (topic.status !== "approved") {
+      return problem(c, 409, "lifecycle can only be updated on approved topics");
+    }
+
+    const next = parsed.data.lifecycle;
+    if (topic.lifecycle === next) {
+      return c.json({ changed: false, lifecycle: next, open_action_items: 0, warning: null });
+    }
+
+    await c.env.DB
+      .prepare("UPDATE share_topics SET lifecycle = ?, updated_at = ? WHERE id = ?")
+      .bind(next, now, topic.id)
+      .run();
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "topic_lifecycle_updated",
+      targetId: topic.id,
+      targetType: "share_topic",
+      metadata: { from: topic.lifecycle, to: next }
+    });
+
+    let openCount = 0;
+    let warning: string | null = null;
+    if (next === "done" || next === "dropped") {
+      const counted = await c.env.DB
+        .prepare("SELECT COUNT(*) AS n FROM action_items WHERE topic_id = ? AND status = 'open'")
+        .bind(topic.id)
+        .first<{ n: number }>();
+      openCount = counted?.n ?? 0;
+      if (openCount > 0) {
+        warning = `this topic still has ${openCount} open action item(s); they stay open until completed individually`;
+      }
+    }
+    return c.json({ changed: true, lifecycle: next, open_action_items: openCount, warning });
+  });
+
+  app.post("/v1/share-topics/:id/progress", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:progress-write`, 20, 60_000)) {
+      return problem(c, 429, "too many progress requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = topicProgressInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+
+    const now = unixNow();
+    const topic = await c.env.DB
+      .prepare("SELECT * FROM share_topics WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<ShareTopicRow>();
+    if (!topic || !canViewShareTopic(user, topic, now)) {
+      return problem(c, 404, "share topic not found");
+    }
+    if (topic.status !== "approved") {
+      return problem(c, 409, "progress can only be recorded on approved topics");
+    }
+
+    const progressDate = parsed.data.date ?? currentJapanDateKey();
+    const existing = await c.env.DB
+      .prepare("SELECT * FROM topic_progress WHERE topic_id = ? AND progress_date = ?")
+      .bind(topic.id, progressDate)
+      .first<TopicProgressRow>();
+
+    if (existing) {
+      await c.env.DB
+        .prepare("UPDATE topic_progress SET conclusion = ?, author_user_id = ?, updated_at = ? WHERE id = ?")
+        .bind(parsed.data.conclusion, user.id, now, existing.id)
+        .run();
+      await insertAudit(c.env.DB, {
+        actorType: "user",
+        actorId: user.id,
+        action: "topic_progress_updated",
+        targetId: existing.id,
+        targetType: "topic_progress",
+        metadata: { topic_id: topic.id, date: progressDate }
+      });
+      return c.json({ created: false, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } });
+    }
+
+    const progressId = randomId("progress");
+    await c.env.DB
+      .prepare("INSERT INTO topic_progress (id, topic_id, progress_date, conclusion, author_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(progressId, topic.id, progressDate, parsed.data.conclusion, user.id, now, now)
+      .run();
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "topic_progress_created",
+      targetId: progressId,
+      targetType: "topic_progress",
+      metadata: { topic_id: topic.id, date: progressDate }
+    });
+    return c.json({ created: true, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } }, 201);
+  });
+
+  app.post("/v1/share-topics/:id/action-items", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:topic-action-write`, 20, 60_000)) {
+      return problem(c, 429, "too many action item requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = topicActionItemInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+
+    const now = unixNow();
+    const topic = await c.env.DB
+      .prepare("SELECT * FROM share_topics WHERE id = ?")
+      .bind(c.req.param("id"))
+      .first<ShareTopicRow>();
+    if (!topic || !canViewShareTopic(user, topic, now)) {
+      return problem(c, 404, "share topic not found");
+    }
+    if (topic.status !== "approved") {
+      return problem(c, 409, "action items can only be added to approved topics");
+    }
+
+    const month = currentJapanMonthKey();
+    const dueDate = parsed.data.due_date ?? null;
+    const dedupeKey = await sha256Hex(
+      JSON.stringify(["manual", topic.id, parsed.data.decision, parsed.data.assignee_role, dueDate])
+    );
+    const existingItem = await c.env.DB
+      .prepare("SELECT * FROM action_items WHERE dedupe_key = ?")
+      .bind(dedupeKey)
+      .first<ActionItemRow>();
+    if (existingItem) {
+      return c.json({ idempotent_replay: true, action_item: publicActionItem(existingItem) });
+    }
+
+    const itemId = randomId("action");
+    await c.env.DB
+      .prepare(
+        `INSERT INTO action_items (
+          id, month_key, topic, decision, assignee_role, due_date, check_next_month, status,
+          dedupe_key, created_by, topic_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 1, 'open', ?, ?, ?, ?, ?)`
+      )
+      .bind(itemId, month, topic.title, parsed.data.decision, parsed.data.assignee_role, dueDate, dedupeKey, `user:${user.role}`, topic.id, now, now)
+      .run();
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "topic_action_item_created",
+      targetId: itemId,
+      targetType: "action_item",
+      metadata: { topic_id: topic.id }
+    });
+
+    const row = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
+    return c.json({ idempotent_replay: false, action_item: publicActionItem(row!) }, 201);
+  });
+
   app.post("/v1/share-topics/:id/revoke", async (c) => {
     const user = await requireUser(c, c.env.DB);
     if (!isUser(user)) return user;
@@ -998,7 +1256,7 @@ export function createApp() {
       metadata: { count: result.results?.length ?? 0 }
     });
     return c.json({
-      topics: await centralTopicsWithSuggestions(c.env.DB, result.results ?? [], now),
+      topics: await centralTopicsWithDetails(c.env.DB, result.results ?? [], now),
       privacy: {
         approved_only: true,
         includes_pending_topics: false,
@@ -1111,8 +1369,8 @@ export function createApp() {
     const query = parsed.data.query ?? (task === "agenda" ? AGENDA_QUERY : SUMMARIZE_QUERY);
     const month = parsed.data.month ?? currentJapanMonthKey();
 
-    const rows = await approvedTopicRows(c.env.DB, month);
-    const topicsJson = JSON.stringify(await centralTopicsWithSuggestions(c.env.DB, rows, unixNow()));
+    const rows = await approvedTopicRows(c.env.DB, undefined);
+    const topicsJson = JSON.stringify(await centralTopicsWithDetails(c.env.DB, rows, unixNow()));
     const target = await c.env.DB
       .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
       .first<LineTargetRow>();

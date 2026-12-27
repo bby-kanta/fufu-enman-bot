@@ -128,6 +128,40 @@ const topicSuggestionSchema = {
   }
 } as const;
 
+const topicLifecycleInputSchemaDoc = {
+  type: "object",
+  properties: {
+    lifecycle: {
+      type: "string",
+      enum: ["undiscussed", "monitoring", "done", "dropped"],
+      description: "undiscussed: not yet talked about. monitoring: discussed but still open, stays on the agenda. done: resolved, leaves the agenda. dropped: deliberately shelved, leaves the agenda."
+    }
+  },
+  required: ["lifecycle"],
+  additionalProperties: false
+} as const;
+
+const topicProgressInputSchemaDoc = {
+  type: "object",
+  properties: {
+    date: { type: "string", description: "YYYY-MM-DD the conclusion belongs to, usually the meeting day. Defaults to today (JST)." },
+    conclusion: { type: "string", description: "What was concluded or what happened about the topic that day, up to 1000 characters. Shared couple information visible to both partners." }
+  },
+  required: ["conclusion"],
+  additionalProperties: false
+} as const;
+
+const topicActionItemInputSchemaDoc = {
+  type: "object",
+  properties: {
+    decision: { type: "string", description: "What should be done, up to 500 characters" },
+    assignee_role: { type: "string", enum: ["wife", "husband", "both"] },
+    due_date: { type: ["string", "null"], description: "Optional YYYY-MM-DD" }
+  },
+  required: ["decision", "assignee_role"],
+  additionalProperties: false
+} as const;
+
 const problemSchema = {
   type: "object",
   properties: {
@@ -515,6 +549,71 @@ export function openapiDocument(publicUrl: string) {
             "429": { $ref: "#/components/responses/RateLimited" }
           }
         }
+      },
+      "/v1/share-topics/{id}/lifecycle": {
+        put: {
+          operationId: "updateTopicLifecycle",
+          summary: "Update the discussion lifecycle of a topic",
+          description:
+            "Sets where the topic stands: undiscussed, monitoring, done, or dropped. Active topics (undiscussed or monitoring) stay on the couple meeting agenda across months until done or dropped. Both partners can update approved topics. Confirm with the person before writing. Completing with open action items is allowed but returns a warning.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/TopicLifecycleInput" } } }
+          },
+          responses: {
+            "200": { description: "Lifecycle state after the operation", content: { "application/json": { schema: { type: "object" } } } },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "409": { $ref: "#/components/responses/Conflict" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        }
+      },
+      "/v1/share-topics/{id}/progress": {
+        post: {
+          operationId: "recordTopicProgress",
+          summary: "Record the day's conclusion for a topic",
+          description:
+            "Upserts one conclusion record per topic per date. Use it after the couple talks: what was decided, or that it was not discussed. Writing the same date again overwrites, which is how corrections are made. Shared couple information visible to both partners, so never include private reasons or sensitive details.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/TopicProgressInput" } } }
+          },
+          responses: {
+            "200": { description: "Existing record for the date overwritten", content: { "application/json": { schema: { type: "object" } } } },
+            "201": { description: "Progress recorded", content: { "application/json": { schema: { type: "object" } } } },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "409": { $ref: "#/components/responses/Conflict" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        }
+      },
+      "/v1/share-topics/{id}/action-items": {
+        post: {
+          operationId: "createTopicActionItem",
+          summary: "Add a TODO linked to a topic",
+          description:
+            "Creates a shared action item linked to the topic, with an assignee and optional due date. Completion is handled per person with completeMyActionItem. Identical duplicates are idempotent replays. Shared couple information.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/TopicActionItemInput" } } }
+          },
+          responses: {
+            "200": { description: "Identical item already exists", content: { "application/json": { schema: { type: "object" } } } },
+            "201": { description: "Action item created", content: { "application/json": { schema: { type: "object" } } } },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "409": { $ref: "#/components/responses/Conflict" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        }
       }
     },
     components: {
@@ -535,6 +634,9 @@ export function openapiDocument(publicUrl: string) {
         MeetingSchedule: meetingScheduleSchema,
         TopicSuggestionInput: topicSuggestionInputSchemaDoc,
         TopicSuggestion: topicSuggestionSchema,
+        TopicLifecycleInput: topicLifecycleInputSchemaDoc,
+        TopicProgressInput: topicProgressInputSchemaDoc,
+        TopicActionItemInput: topicActionItemInputSchemaDoc,
         Problem: problemSchema
       },
       responses: {
@@ -572,7 +674,7 @@ export function llmsTxt(publicUrl: string): string {
   return `# Fufu Enman Bot Personal Connector
 
 This is a private per-person connector for preparing topics for a couple's monthly meeting and checking shared meeting action items.
-Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, getMeetingDate, listSharedTopics, createTopicSuggestion, and deleteTopicSuggestion.
+Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, getMeetingDate, listSharedTopics, createTopicSuggestion, deleteTopicSuggestion, updateTopicLifecycle, recordTopicProgress, and createTopicActionItem.
 Cycle records and candidate windows are strictly private to the authenticated person: never copy them into shared topics, the shared couple bot, or LINE. Only chosen candidate dates may ever be shared, without reasons.
 
 Critical privacy rules:
