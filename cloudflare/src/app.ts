@@ -356,6 +356,21 @@ async function notifyActiveLineGroup(c: Context, input: { kind: string; text: st
   return pushLineToTarget(c.env, target, input);
 }
 
+function roleLabel(role: "wife" | "husband"): string {
+  return role === "wife" ? "妻" : "夫";
+}
+
+const LIFECYCLE_LABELS: Record<string, string> = {
+  undiscussed: "未討議",
+  monitoring: "経過観察",
+  done: "完了",
+  dropped: "取り下げ"
+};
+
+function shortTitle(title: string): string {
+  return title.length > 40 ? `${title.slice(0, 40)}…` : title;
+}
+
 function lineChatNotificationText(input: { task: string; answer: string; month: string; topicCount: number }): string {
   const label = input.task === "agenda" ? "アジェンダ" : input.task === "facilitate" ? "夫婦ミーティング" : "まとめ";
   return truncateLineText(`【夫婦共有Bot】${label}
@@ -968,10 +983,18 @@ export function createApp() {
       metadata: { topic_id: topic.id }
     });
 
+    const approved = effectiveStatus(topic, now) === "approved";
+    let suggestionNotified = false;
+    if (approved) {
+      const sugText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」に提案を追加しました。\n\n${parsed.data.body}`;
+      const sugNotify = await notifyActiveLineGroup(c, { kind: "topic_suggestion", text: sugText });
+      suggestionNotified = sugNotify.sent;
+    }
     return c.json(
       {
         suggestion: { id: suggestionId, author_role: user.role, body: parsed.data.body, created_at: new Date(now * 1000).toISOString() },
-        shared: effectiveStatus(topic, now) === "approved"
+        shared: approved,
+        line_notified: suggestionNotified
       },
       201
     );
@@ -1046,6 +1069,9 @@ export function createApp() {
       metadata: { from: topic.lifecycle, to: next }
     });
 
+    const lifecycleText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」を「${LIFECYCLE_LABELS[next]}」にしました。`;
+    const lifecycleNotify = await notifyActiveLineGroup(c, { kind: "topic_lifecycle", text: lifecycleText });
+
     let openCount = 0;
     let warning: string | null = null;
     if (next === "done" || next === "dropped") {
@@ -1058,7 +1084,7 @@ export function createApp() {
         warning = `this topic still has ${openCount} open action item(s); they stay open until completed individually`;
       }
     }
-    return c.json({ changed: true, lifecycle: next, open_action_items: openCount, warning });
+    return c.json({ changed: true, lifecycle: next, open_action_items: openCount, warning, line_notified: lifecycleNotify.sent });
   });
 
   app.post("/v1/share-topics/:id/progress", async (c) => {
@@ -1108,7 +1134,9 @@ export function createApp() {
         targetType: "topic_progress",
         metadata: { topic_id: topic.id, date: progressDate }
       });
-      return c.json({ created: false, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } });
+      const updateText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」の進捗を更新しました。\n\n${progressDate}: ${parsed.data.conclusion}`;
+      const updateNotify = await notifyActiveLineGroup(c, { kind: "topic_progress", text: updateText });
+      return c.json({ created: false, line_notified: updateNotify.sent, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } });
     }
 
     const progressId = randomId("progress");
@@ -1124,7 +1152,9 @@ export function createApp() {
       targetType: "topic_progress",
       metadata: { topic_id: topic.id, date: progressDate }
     });
-    return c.json({ created: true, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } }, 201);
+    const createText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」に進捗を記録しました。\n\n${progressDate}: ${parsed.data.conclusion}`;
+    const createNotify = await notifyActiveLineGroup(c, { kind: "topic_progress", text: createText });
+    return c.json({ created: true, line_notified: createNotify.sent, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } }, 201);
   });
 
   app.post("/v1/share-topics/:id/action-items", async (c) => {
@@ -1187,8 +1217,11 @@ export function createApp() {
       metadata: { topic_id: topic.id }
     });
 
+    const ownerText = parsed.data.assignee_role === "both" ? "双方" : roleLabel(parsed.data.assignee_role);
+    const todoText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」にTODOを追加しました。\n\n[${ownerText}] ${parsed.data.decision}`;
+    const todoNotify = await notifyActiveLineGroup(c, { kind: "topic_action_item", text: todoText });
     const row = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
-    return c.json({ idempotent_replay: false, action_item: publicActionItem(row!) }, 201);
+    return c.json({ idempotent_replay: false, line_notified: todoNotify.sent, action_item: publicActionItem(row!) }, 201);
   });
 
   app.post("/v1/share-topics/:id/revoke", async (c) => {
