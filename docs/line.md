@@ -6,7 +6,8 @@
 
 `dify_jobs`のジョブが完了したとき、enqueue時に解決された有効な夫婦グループへLINE投稿します。
 
-- `agenda` / `facilitate` ジョブ: Difyが返した本文を投稿
+- `agenda` ジョブ: 生成されたmarkdownをパースし、議題ごとのカードを横スワイプでめくるFlex Messageカルーセルとして投稿。パース失敗・flex送信失敗・議題数が多すぎる場合は従来どおりプレーンテキストで投稿される（監査ログの`format`で判別可能）
+- `facilitate` ジョブ: Difyが返した本文をテキストで投稿
 - `summarize_agreements` ジョブ: 保存されたTODO件数、保留件数、TODO概要を投稿。回答JSONの検証に失敗した場合は失敗の通知を投稿
 
 また、active化された夫婦グループで次を送るとアジェンダ生成を開始します。
