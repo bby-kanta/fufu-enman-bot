@@ -20,6 +20,7 @@ Cloudflare / Workers:
 Dify:
   dify build-dsl [--provider X] [--model Y] [--out path]
   dify bootstrap                    import DSL, publish, enable service API
+  dify deploy [--app-id X]          overwrite existing app draft with built DSL and publish
   dify quality [--model X]          Ollama quality harness
 
 LINE / meetings (central API):
@@ -53,7 +54,7 @@ func Run(args []string) int {
 		cmdToken(rest)
 	case "dify":
 		if len(rest) == 0 {
-			fmt.Fprintln(os.Stderr, "usage: fufu dify build-dsl|bootstrap|quality")
+			fmt.Fprintln(os.Stderr, "usage: fufu dify build-dsl|bootstrap|deploy|quality")
 			return 2
 		}
 		switch rest[0] {
@@ -61,6 +62,8 @@ func Run(args []string) int {
 			cmdBuildDSL(rest[1:])
 		case "bootstrap":
 			cmdBootstrapDify(rest[1:])
+		case "deploy":
+			cmdDeployDify(rest[1:])
 		case "quality":
 			cmdQuality(rest[1:])
 		default:

@@ -113,6 +113,18 @@ fufu dify build-dsl \
   --out dist/dify/shared-couple-agent.selfhost.yml
 ```
 
+### プロンプト変更の反映（deploy）
+
+プロンプトやDSLを変更したときは、新しいアプリを作るのではなく既存アプリのドラフトを上書きしてpublishします。APIキーは変わらないのでpullerの再設定は不要です。
+
+```bash
+fufu dify deploy --app-id <既存アプリのID>
+```
+
+アプリIDは `difyctl get console_app --json` で確認できます。`DIFY_APP_ID` 環境変数でも渡せます。デフォルトのプロバイダ・モデルは本番のセルフホスト構成（`langgenius/ollama/ollama` + `swallow-qwen3:8b`）です。
+
+なお `fufu dify build-dsl` は引数なしだとOpenAI用のDSLを生成するため、デプロイ用途では必ずdeployコマンド側のデフォルトに任せるか、プロバイダを明示してください。
+
 セルフホストDifyへのimportはdifyctlを`http://localhost:8080`へログインし直して行います。
 
 ```bash
