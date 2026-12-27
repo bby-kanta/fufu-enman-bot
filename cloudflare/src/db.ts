@@ -144,3 +144,21 @@ export function publicMeetingSchedule(row: MeetingScheduleRow) {
     updated_at: isoFromUnix(row.updated_at)
   };
 }
+
+export interface TopicSuggestionRow {
+  id: string;
+  topic_id: string;
+  author_user_id: string;
+  body: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export function publicTopicSuggestion(row: TopicSuggestionRow, authorRole: "wife" | "husband") {
+  return {
+    id: row.id,
+    author_role: authorRole,
+    body: row.body,
+    created_at: isoFromUnix(row.created_at)
+  };
+}

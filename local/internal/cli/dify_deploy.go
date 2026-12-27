@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"time"
 )
 
 // cmdDeployDify overwrites the existing live workflow app's draft with the
@@ -65,7 +64,7 @@ func cmdDeployDify(args []string) {
 	published, err := runDify([]string{"publish", "console_app"}, map[string]any{
 		"app_id":         *appID,
 		"marked_name":    versionName,
-		"marked_comment": fmt.Sprintf("sha256:%s deployed %s", digest, time.Now().UTC().Format(time.RFC3339)),
+		"marked_comment": "sha256:" + digest,
 	})
 	if err != nil {
 		fail(fmt.Sprintf("publish failed: %s", err))

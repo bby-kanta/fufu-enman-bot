@@ -106,6 +106,28 @@ const meetingScheduleSchema = {
   }
 } as const;
 
+const topicSuggestionInputSchemaDoc = {
+  type: "object",
+  properties: {
+    body: {
+      type: "string",
+      description: "The suggestion text, up to 1000 characters. Shared content: once the topic is approved it appears in the couple meeting agenda. Never include private reasons, health information, or anything rooted in private data."
+    }
+  },
+  required: ["body"],
+  additionalProperties: false
+} as const;
+
+const topicSuggestionSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    author_role: { type: "string", enum: ["wife", "husband"] },
+    body: { type: "string" },
+    created_at: { type: ["string", "null"] }
+  }
+} as const;
+
 const problemSchema = {
   type: "object",
   properties: {
@@ -435,6 +457,64 @@ export function openapiDocument(publicUrl: string) {
             "401": { $ref: "#/components/responses/Unauthorized" }
           }
         }
+      },
+      "/v1/shared-topics": {
+        get: {
+          operationId: "listSharedTopics",
+          summary: "List approved share topics from both partners",
+          description:
+            "Returns the couple's shared pool of approved topics, including their suggestions. Approved topics are shared couple information: both partners can read them. Pending drafts never appear here, so you cannot see the partner's unshared drafts. Use the topic id to attach suggestions with createTopicSuggestion.",
+          parameters: [{ name: "month", in: "query", required: false, schema: { type: "string" }, description: "Optional YYYY-MM filter" }],
+          responses: {
+            "200": {
+              description: "Approved topics with embedded suggestions",
+              content: { "application/json": { schema: { type: "object" } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" }
+          }
+        }
+      },
+      "/v1/share-topics/{id}/suggestions": {
+        post: {
+          operationId: "createTopicSuggestion",
+          summary: "Add a suggestion to a share topic",
+          description:
+            "Attaches a suggestion to a topic to flesh it out before the meeting. Allowed on your own pending or approved topics, and on the partner's approved topics only. Confirm the content with the person before writing. Suggestions on approved topics are shared: they appear in the couple meeting agenda with the author role attached, so never include private reasons or sensitive information.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/TopicSuggestionInput" } } }
+          },
+          responses: {
+            "201": {
+              description: "Suggestion created",
+              content: { "application/json": { schema: { type: "object", properties: { suggestion: { $ref: "#/components/schemas/TopicSuggestion" }, shared: { type: "boolean" } } } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "409": { $ref: "#/components/responses/Conflict" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        }
+      },
+      "/v1/share-topics/{id}/suggestions/{sid}": {
+        delete: {
+          operationId: "deleteTopicSuggestion",
+          summary: "Delete one of your own suggestions",
+          description: "Only the author can delete a suggestion. Use this when the person says a suggestion was wrong or should be withdrawn.",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "sid", in: "path", required: true, schema: { type: "string" } }
+          ],
+          responses: {
+            "200": { description: "Deleted", content: { "application/json": { schema: { type: "object" } } } },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        }
       }
     },
     components: {
@@ -453,6 +533,8 @@ export function openapiDocument(publicUrl: string) {
         CycleCandidates: cycleCandidatesSchema,
         MeetingScheduleInput: meetingScheduleInputSchemaDoc,
         MeetingSchedule: meetingScheduleSchema,
+        TopicSuggestionInput: topicSuggestionInputSchemaDoc,
+        TopicSuggestion: topicSuggestionSchema,
         Problem: problemSchema
       },
       responses: {
@@ -490,7 +572,7 @@ export function llmsTxt(publicUrl: string): string {
   return `# Fufu Enman Bot Personal Connector
 
 This is a private per-person connector for preparing topics for a couple's monthly meeting and checking shared meeting action items.
-Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, and getMeetingDate.
+Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, getMeetingDate, listSharedTopics, createTopicSuggestion, and deleteTopicSuggestion.
 Cycle records and candidate windows are strictly private to the authenticated person: never copy them into shared topics, the shared couple bot, or LINE. Only chosen candidate dates may ever be shared, without reasons.
 
 Critical privacy rules:

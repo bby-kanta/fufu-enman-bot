@@ -37,7 +37,7 @@ Authentication:
 - Never ask me to paste the token into chat, and never reveal it back to me.
 
 Operational limits:
-- Use only whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, and getMeetingDate. Cycle operations exist only on the wife Muse.
+- Use only whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, getMeetingDate, listSharedTopics, createTopicSuggestion, and deleteTopicSuggestion. Cycle operations exist only on the wife Muse.
 - Do not create a generic curl or arbitrary HTTP capability.
 - POST /v1/share-topics creates only a pending approval draft; it never shares directly.
 - Never call, automate, or submit the approval URL. The human must open it in a browser and approve it.

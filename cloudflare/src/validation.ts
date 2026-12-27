@@ -52,6 +52,12 @@ export const meetingScheduleInputSchema = z
   })
   .strict();
 
+export const topicSuggestionInputSchema = z
+  .object({
+    body: z.string().trim().min(1).max(1000)
+  })
+  .strict();
+
 export const failDifyJobInputSchema = z
   .object({
     error: boundedText(500)
