@@ -35,6 +35,15 @@ export const enqueueDifyJobInputSchema = z
   })
   .strict();
 
+const cycleDateSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+
+export const cycleRecordInputSchema = z
+  .object({
+    start_date: cycleDateSchema,
+    end_date: cycleDateSchema.nullish()
+  })
+  .strict();
+
 export const failDifyJobInputSchema = z
   .object({
     error: boundedText(500)

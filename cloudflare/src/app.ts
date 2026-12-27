@@ -6,11 +6,14 @@ import {
   centralTopic,
   effectiveStatus,
   publicActionItem,
+  publicCycleRecord,
   publicTopic,
   type ActionItemRow,
+  type CycleRecordRow,
   type AuthUser,
   type ShareTopicRow
 } from "./db.js";
+import { meetingCandidates } from "./cycle.js";
 import { extractJsonObject, stripThinkTags } from "./dify.js";
 import {
   extractAgendaCommandEvents,
@@ -25,9 +28,10 @@ import {
 import { llmsTxt, openapiDocument } from "./openapi.js";
 import { problem } from "./problem.js";
 import { clientIp, takeRateLimit } from "./ratelimit.js";
-import { currentJapanMonthKey, unixNow } from "./time.js";
+import { currentJapanDateKey, currentJapanMonthKey, unixNow } from "./time.js";
 import {
   completeDifyJobInputSchema,
+  cycleRecordInputSchema,
   enqueueDifyJobInputSchema,
   failDifyJobInputSchema,
   meetingSummarySchema,
@@ -587,7 +591,7 @@ export function createApp() {
     return c.json({
       role: user.role,
       display_name: user.display_name,
-      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem"],
+      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem", "recordCycle", "listMyCycleRecords", "deleteMyCycleRecord", "getMeetingCandidates"],
       privacy: {
         can_read_partner_topics: false,
         central_bot_reads_only_approved_topics: true
@@ -1224,6 +1228,111 @@ export function createApp() {
     const updated = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
     if (!updated) return problem(c, 404, "action item not found");
     return c.json({ already_completed: false, action_item: publicActionItem(updated) });
+  });
+
+  app.post("/v1/cycle-records", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:cycle-write`, 20, 60_000)) {
+      return problem(c, 429, "too many cycle record requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = cycleRecordInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+    const endDate = parsed.data.end_date ?? null;
+    if (endDate && endDate < parsed.data.start_date) {
+      return problem(c, 400, "end_date must not be before start_date");
+    }
+
+    const existing = await c.env.DB
+      .prepare("SELECT * FROM cycle_records WHERE user_id = ? AND start_date = ?")
+      .bind(user.id, parsed.data.start_date)
+      .first<CycleRecordRow>();
+    if (existing) {
+      return c.json({ idempotent_replay: true, record: publicCycleRecord(existing) });
+    }
+
+    const now = unixNow();
+    const recordId = randomId("cycle");
+    await c.env.DB
+      .prepare("INSERT INTO cycle_records (id, user_id, start_date, end_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(recordId, user.id, parsed.data.start_date, endDate, now, now)
+      .run();
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "cycle_record_created",
+      targetId: recordId,
+      targetType: "cycle_record"
+    });
+
+    const row = await c.env.DB.prepare("SELECT * FROM cycle_records WHERE id = ?").bind(recordId).first<CycleRecordRow>();
+    return c.json({ idempotent_replay: false, record: publicCycleRecord(row!) }, 201);
+  });
+
+  app.get("/v1/cycle-records", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    const rows = await c.env.DB
+      .prepare("SELECT * FROM cycle_records WHERE user_id = ? ORDER BY start_date DESC LIMIT 24")
+      .bind(user.id)
+      .all<CycleRecordRow>();
+    return c.json({ records: (rows.results ?? []).map(publicCycleRecord) });
+  });
+
+  app.delete("/v1/cycle-records/:id", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:cycle-write`, 20, 60_000)) {
+      return problem(c, 429, "too many cycle record requests; slow down");
+    }
+    const recordId = c.req.param("id");
+    const result = await c.env.DB
+      .prepare("DELETE FROM cycle_records WHERE id = ? AND user_id = ?")
+      .bind(recordId, user.id)
+      .run();
+    if ((result.meta?.changes ?? 0) !== 1) {
+      return problem(c, 404, "cycle record not found");
+    }
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: "cycle_record_deleted",
+      targetId: recordId,
+      targetType: "cycle_record"
+    });
+    return c.json({ deleted: true });
+  });
+
+  app.get("/v1/cycle-candidates", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    const parsedMonth = monthQuerySchema.safeParse(c.req.query("month"));
+    if (!parsedMonth.success) {
+      return problem(c, 400, "month query parameter is required as YYYY-MM");
+    }
+    const rows = await c.env.DB
+      .prepare("SELECT * FROM cycle_records WHERE user_id = ? ORDER BY start_date ASC LIMIT 24")
+      .bind(user.id)
+      .all<CycleRecordRow>();
+    const records = (rows.results ?? []).map((row) => ({ startDate: row.start_date, endDate: row.end_date }));
+    const result = meetingCandidates(records, parsedMonth.data, currentJapanDateKey());
+    return c.json({
+      month: parsedMonth.data,
+      candidates: result.candidates,
+      windows: result.windows,
+      cycle_length_days: result.cycleLengthDays,
+      based_on_records: rows.results?.length ?? 0,
+      reliability: result.reliability,
+      instruction_for_muse:
+        "Present only the candidate dates to the person in this private conversation. The windows and any cycle data must never appear in shared topics, the shared couple bot, or LINE messages. When the person picks dates, share only the chosen dates themselves, never the reasons behind them."
+    });
   });
 
   app.get("/approve/:token", async (c) => {

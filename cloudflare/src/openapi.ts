@@ -50,6 +50,41 @@ const actionItemSchema = {
   }
 } as const;
 
+const cycleRecordSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    start_date: { type: "string", description: "Period start date as YYYY-MM-DD." },
+    end_date: { type: ["string", "null"], description: "Period end date as YYYY-MM-DD, if recorded." },
+    created_at: { type: "string", format: "date-time" }
+  }
+} as const;
+
+const cycleCandidatesSchema = {
+  type: "object",
+  properties: {
+    month: { type: "string" },
+    candidates: { type: "array", items: { type: "string" }, description: "Dates in the month outside predicted difficult windows, as YYYY-MM-DD. Only these dates may ever be shared outside the private conversation." },
+    windows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["period", "pms"] },
+          start: { type: "string" },
+          end: { type: "string" },
+          predicted: { type: "boolean" }
+        }
+      },
+      description: "Private. Never share, summarize, or hint at these outside this conversation."
+    },
+    cycle_length_days: { type: "integer" },
+    based_on_records: { type: "integer" },
+    reliability: { type: "string", enum: ["insufficient_data", "low", "medium", "high"] },
+    instruction_for_muse: { type: "string" }
+  }
+} as const;
+
 const problemSchema = {
   type: "object",
   properties: {
@@ -260,6 +295,85 @@ export function openapiDocument(publicUrl: string) {
             "409": { $ref: "#/components/responses/Conflict" }
           }
         }
+      },
+      "/v1/cycle-records": {
+        post: {
+          operationId: "recordCycle",
+          summary: "Record a period start date",
+          description:
+            "Records a period start date for the authenticated person only. This data is private to this person: it is never visible to the partner, the shared couple bot, or LINE. Creating the same start_date twice is an idempotent replay. Use this when the person mentions their period started, so future predictions stay accurate.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["start_date"],
+                  properties: {
+                    start_date: { type: "string", description: "YYYY-MM-DD" },
+                    end_date: { type: "string", description: "Optional YYYY-MM-DD, must not be before start_date" }
+                  }
+                }
+              }
+            }
+          },
+          responses: {
+            "200": {
+              description: "Idempotent replay of an existing record",
+              content: { "application/json": { schema: { type: "object", properties: { idempotent_replay: { type: "boolean" }, record: { $ref: "#/components/schemas/CycleRecord" } } } } }
+            },
+            "201": {
+              description: "Record created",
+              content: { "application/json": { schema: { type: "object", properties: { idempotent_replay: { type: "boolean" }, record: { $ref: "#/components/schemas/CycleRecord" } } } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        },
+        get: {
+          operationId: "listMyCycleRecords",
+          summary: "List my own cycle records",
+          description: "Returns up to 24 most recent cycle records of the authenticated person only. The partner can never read these.",
+          responses: {
+            "200": {
+              description: "Own cycle records",
+              content: { "application/json": { schema: { type: "object", properties: { records: { type: "array", items: { $ref: "#/components/schemas/CycleRecord" } } } } } }
+            },
+            "401": { $ref: "#/components/responses/Unauthorized" }
+          }
+        }
+      },
+      "/v1/cycle-records/{id}": {
+        delete: {
+          operationId: "deleteMyCycleRecord",
+          summary: "Delete one of my own cycle records",
+          description: "Deletes a cycle record only if it belongs to the authenticated person. Use when the person says a record was wrong.",
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+          responses: {
+            "200": { description: "Record deleted", content: { "application/json": { schema: { type: "object", properties: { deleted: { type: "boolean" } } } } } },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "404": { $ref: "#/components/responses/NotFound" }
+          }
+        }
+      },
+      "/v1/cycle-candidates": {
+        get: {
+          operationId: "getMeetingCandidates",
+          summary: "Get meeting candidate dates for a month",
+          description:
+            "Computes good candidate dates for the couple meeting in the given month, avoiding predicted difficult windows derived from the person's own private cycle records. Privacy rules: present only the candidate dates. The windows, predictions, and cycle data must never appear in shared topics, the shared couple bot, or LINE. When the person picks dates, share only the dates themselves, never the reasons.",
+          parameters: [{ name: "month", in: "query", required: true, schema: { type: "string" }, description: "YYYY-MM" }],
+          responses: {
+            "200": {
+              description: "Candidate dates and private computation detail",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/CycleCandidates" } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" }
+          }
+        }
       }
     },
     components: {
@@ -274,6 +388,8 @@ export function openapiDocument(publicUrl: string) {
         ShareTopicInput: shareTopicInputSchema,
         Topic: topicSchema,
         ActionItem: actionItemSchema,
+        CycleRecord: cycleRecordSchema,
+        CycleCandidates: cycleCandidatesSchema,
         Problem: problemSchema
       },
       responses: {
@@ -296,6 +412,10 @@ export function openapiDocument(publicUrl: string) {
         Conflict: {
           description: "The request contradicts current state",
           content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } }
+        },
+        RateLimited: {
+          description: "Too many requests; slow down",
+          content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } } }
         }
       }
     },
@@ -307,7 +427,8 @@ export function llmsTxt(publicUrl: string): string {
   return `# Fufu Enman Bot Personal Connector
 
 This is a private per-person connector for preparing topics for a couple's monthly meeting and checking shared meeting action items.
-Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, and completeMyActionItem.
+Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, and getMeetingCandidates.
+Cycle records and candidate windows are strictly private to the authenticated person: never copy them into shared topics, the shared couple bot, or LINE. Only chosen candidate dates may ever be shared, without reasons.
 
 Critical privacy rules:
 1. POST /v1/share-topics creates ONLY a pending approval draft. It does not share anything with the shared couple bot.

@@ -107,3 +107,21 @@ export function publicActionItem(row: ActionItemRow) {
     completed_at: isoFromUnix(row.completed_at)
   };
 }
+
+export interface CycleRecordRow {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export function publicCycleRecord(row: CycleRecordRow) {
+  return {
+    id: row.id,
+    start_date: row.start_date,
+    end_date: row.end_date,
+    created_at: isoFromUnix(row.created_at)
+  };
+}
