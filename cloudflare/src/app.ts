@@ -294,8 +294,10 @@ async function centralTopicsWithDetails(db: D1Database, rows: ShareTopicRow[], n
   return topics.map((topic) => ({
     ...topic,
     suggestions: details.suggestions.get(topic.id) ?? [],
-    progress: details.progress.get(topic.id) ?? [],
-    action_items: details.actionItems.get(topic.id) ?? []
+    // Bounded for generation-time payload size: recent conclusions and open TODOs
+    // are what the meeting needs; full history stays available in the Muse-facing reads.
+    progress: (details.progress.get(topic.id) ?? []).slice(-3),
+    action_items: (details.actionItems.get(topic.id) ?? []).filter((item) => item.status === "open")
   }));
 }
 

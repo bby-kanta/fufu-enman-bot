@@ -113,6 +113,7 @@ workflow:
         model:
           completion_params:
             temperature: 0.2
+            think: false
           mode: chat
           name: __DIFY_MODEL_NAME__
           provider: __DIFY_MODEL_PROVIDER__

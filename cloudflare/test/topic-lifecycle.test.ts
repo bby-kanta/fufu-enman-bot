@@ -211,6 +211,36 @@ describe("topic action items", () => {
     expect(complete.status).toBe(200);
   });
 
+  it("caps generation payload: open TODOs only and latest 3 progress entries", async () => {
+    const topicId = await createApprovedTopic(WIFE_TOKEN, "cap-1");
+    for (const [month, day] of [[1, 5], [1, 12], [1, 19], [1, 26]]) {
+      const date = `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      await testEnv.DB.prepare("INSERT INTO topic_progress (id, topic_id, progress_date, conclusion, author_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'user_wife', 1, 1)")
+        .bind(`prog_${date}`, topicId, date, `結論${date}`)
+        .run();
+    }
+    const openItem = await json(await addActionItem(WIFE_TOKEN, topicId, "openなTODO", "wife"));
+    const doneItem = await json(await addActionItem(WIFE_TOKEN, topicId, "doneなTODO", "wife"));
+    await SELF.fetch(`https://test.example.com/v1/action-items/${doneItem.action_item.id}/complete`, {
+      method: "POST",
+      headers: auth(WIFE_TOKEN)
+    });
+
+    const central = await json(
+      await SELF.fetch("https://test.example.com/v1/central/shared-topics", { headers: auth(testEnv.CENTRAL_API_KEY) })
+    );
+    const topic = central.topics.find((t: any) => t.id === topicId);
+    expect(topic.progress).toHaveLength(3);
+    expect(topic.progress[0].date).toBe("2026-01-12");
+    expect(topic.action_items).toHaveLength(1);
+    expect(topic.action_items[0].decision).toBe("openなTODO");
+
+    const museRead = await json(await SELF.fetch("https://test.example.com/v1/shared-topics", { headers: auth(WIFE_TOKEN) }));
+    const museTopic = museRead.topics.find((t: any) => t.id === topicId);
+    expect(museTopic.progress).toHaveLength(4);
+    expect(museTopic.action_items).toHaveLength(2);
+  });
+
   it("central read for agenda generation carries lifecycle, progress and action items", async () => {
     const topicId = await createApprovedTopic(WIFE_TOKEN, "ai-central-1");
     await setLifecycle(WIFE_TOKEN, topicId, "monitoring");

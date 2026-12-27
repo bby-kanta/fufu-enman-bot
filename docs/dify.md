@@ -169,3 +169,19 @@ launchctl kickstart -k gui/$(id -u)/local.fufu-puller
 - Macが再起動するとログイン画面で止まる。ログインしないとDocker・Ollamaが上がらないので、再起動後は1回ログインが必要
 - macOSのアップデート自動再起動は無効化推奨
 - スリープや蓋を閉じた状態で問題ない。jobはキューに残り、起きたタイミングで処理される
+### ollamaプラグインのタイムアウトパッチ
+
+DifyのollamaプラグインはLLM呼び出しのタイムアウトを`timeout=(10, 300)`とハードコードしており、生成が300秒を超えると失敗する。上流（langgenius/dify-official-plugins）でも未修正。この環境の生成は240秒前後かかるため、600秒に緩和するパッチを適用済み。
+
+```bash
+docker exec docker-plugin_daemon-1 sh -c \
+  'sed -i "s/timeout=(10, 300)/timeout=(10, 600)/" /app/storage/cwd/langgenius/ollama-*/models/llm/llm.py'
+docker restart docker-plugin_daemon-1
+```
+
+注意点:
+
+- ファイルはプラグインの永続ボリューム内にあるのでコンテナ再起動では消えないが、**プラグインを再インストール・アップグレードすると消える**。その場合は再適用すること
+- プラグインのプロセスは再起動時にコードを読み直すので、パッチ後は`docker restart docker-plugin_daemon-1`が必要
+
+生成時間の内訳（M2/16GB実測）: プロンプト処理は約102 tok/s、出力生成は約12 tok/s。出力トークン数が支配的なので、`think: false`（DSLの`completion_params`に設定済み、推論トークンを生成しない）で1100トークン程度削減している。さらなる短縮は出力の詳細さとのトレードオフになる。
