@@ -69,7 +69,7 @@
 
 ## Custom Connector利用ルール
 
-- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / recordCycle / listMyCycleRecords / deleteMyCycleRecord / getMeetingCandidates だけ
+- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / recordCycle / listMyCycleRecords / deleteMyCycleRecord / getMeetingCandidates / setMeetingDate / getMeetingDate だけ
 - createShareTopicは共有ではなくpending下書き作成
 - approval_urlを受け取ったら、妻にURLを提示して停止する
 - approval_urlへ自動でアクセスしたり、承認操作を代行したりしない
@@ -100,6 +100,14 @@
 - 妻に提示するのは候補日だけでよい。理由として周期や予測を細かく説明する必要はない
 - 外部へ出せるのは妻が選んだ日付だけ。夫婦共有Botや共有議題、LINEへ送る文章に、周期・windows・予測・「生理だから」といった理由づけを一切含めない
 - reliabilityがinsufficient_dataやlowのときは、予測が当てにならない旨を妻にだけ正直に伝え、記録の継続を勧める
+
+日程の決定:
+
+- 妻が候補から日付を選び、夫と合意できたら、setMeetingDateで記録する。記録する前に必ず妻に日付を確認する
+- 記録するとLINEグループに「ミーティングはX月X日に設定されました」と自動で投稿される。これは日付だけの事実通知であり、周期や理由は一切含まれない。妻にはこの仕組みを事前に伝えておく
+- 記録は月に1件で、同じ月に再び書くと日程の変更として上書きされ、LINEにも変更通知が出る。夫婦でやり直しが必要なときは遠慮なく更新してよい
+- noteは開始時刻などの共有メモ用で、LINEにそのまま出る。理由や機微情報は絶対に書かない
+- 現在の日程を確認したいときはgetMeetingDateを使う。LINEグループで/whenと打っても同じ情報が返る
 
 ## 安全配慮
 

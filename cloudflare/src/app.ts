@@ -7,17 +7,20 @@ import {
   effectiveStatus,
   publicActionItem,
   publicCycleRecord,
+  publicMeetingSchedule,
   publicTopic,
   type ActionItemRow,
   type CycleRecordRow,
+  type MeetingScheduleRow,
   type AuthUser,
   type ShareTopicRow
 } from "./db.js";
 import { meetingCandidates } from "./cycle.js";
 import { extractJsonObject, stripThinkTags } from "./dify.js";
 import {
-  extractAgendaCommandEvents,
   extractGroupTarget,
+  extractLineCommandEvents,
+  whenReplyText,
   LineApiError,
   publicLineTarget,
   pushLineText,
@@ -28,12 +31,13 @@ import {
 import { llmsTxt, openapiDocument } from "./openapi.js";
 import { problem } from "./problem.js";
 import { clientIp, takeRateLimit } from "./ratelimit.js";
-import { currentJapanDateKey, currentJapanMonthKey, unixNow } from "./time.js";
+import { currentJapanDateKey, currentJapanMonthKey, japaneseDateLabel, nextMonthKey, unixNow } from "./time.js";
 import {
   completeDifyJobInputSchema,
   cycleRecordInputSchema,
   enqueueDifyJobInputSchema,
   failDifyJobInputSchema,
+  meetingScheduleInputSchema,
   meetingSummarySchema,
   monthQuerySchema,
   shareTopicInputSchema
@@ -496,7 +500,9 @@ export function createApp() {
     }
 
     const seenTargets = extractGroupTarget(payload.events);
-    const agendaCommands = extractAgendaCommandEvents(payload.events);
+    const lineCommands = extractLineCommandEvents(payload.events);
+    const agendaCommands = lineCommands.filter((command) => command.kind === "agenda");
+    const whenCommands = lineCommands.filter((command) => command.kind === "when");
     const now = unixNow();
     let registered = 0;
     for (const seen of seenTargets) {
@@ -571,11 +577,50 @@ export function createApp() {
       acceptedAgendaCommands += 1;
     }
 
+    let answeredWhenCommands = 0;
+    for (const command of whenCommands) {
+      const target = await c.env.DB
+        .prepare("SELECT * FROM line_targets WHERE target_id = ? AND target_type = 'group'")
+        .bind(command.targetId)
+        .first<LineTargetRow>();
+      if (!target || target.active !== 1) continue;
+
+      if (command.webhookEventId) {
+        const inserted = await c.env.DB
+          .prepare("INSERT OR IGNORE INTO line_command_events (webhook_event_id, line_target_id, command, created_at) VALUES (?, ?, 'when', ?)")
+          .bind(command.webhookEventId, target.id, now)
+          .run();
+        if ((inserted.meta?.changes ?? 0) === 0) continue;
+      }
+
+      if (!takeRateLimit(`line-when-command:${target.target_id}`, 5, 5 * 60_000)) {
+        await insertAudit(c.env.DB, {
+          actorType: "system",
+          actorId: "line-webhook",
+          action: "line_when_command_rate_limited",
+          targetId: target.id,
+          targetType: "line_target"
+        });
+        continue;
+      }
+
+      const monthKey = currentJapanMonthKey();
+      const rows = await c.env.DB
+        .prepare("SELECT * FROM meeting_schedules WHERE month_key IN (?, ?) ORDER BY meeting_date ASC")
+        .bind(monthKey, nextMonthKey(monthKey))
+        .all<MeetingScheduleRow>();
+      const today = currentJapanDateKey();
+      const text = whenReplyText(rows.results ?? [], today);
+      const result = await pushLineToTarget(c.env, target, { kind: "when", text });
+      if (result.sent) answeredWhenCommands += 1;
+    }
+
     return c.json({
       ok: true,
       group_targets_seen: seenTargets.length,
       new_group_targets: registered,
-      agenda_commands_accepted: acceptedAgendaCommands
+      agenda_commands_accepted: acceptedAgendaCommands,
+      when_commands_answered: answeredWhenCommands
     });
   });
 
@@ -591,7 +636,7 @@ export function createApp() {
     return c.json({
       role: user.role,
       display_name: user.display_name,
-      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem", "recordCycle", "listMyCycleRecords", "deleteMyCycleRecord", "getMeetingCandidates"],
+      operations: ["whoami", "createShareTopic", "listMyTopics", "revokeMyTopic", "listMyActionItems", "completeMyActionItem", "recordCycle", "listMyCycleRecords", "deleteMyCycleRecord", "getMeetingCandidates", "setMeetingDate", "getMeetingDate"],
       privacy: {
         can_read_partner_topics: false,
         central_bot_reads_only_approved_topics: true
@@ -1333,6 +1378,81 @@ export function createApp() {
       instruction_for_muse:
         "Present only the candidate dates to the person in this private conversation. The windows and any cycle data must never appear in shared topics, the shared couple bot, or LINE messages. When the person picks dates, share only the chosen dates themselves, never the reasons behind them."
     });
+  });
+
+  app.put("/v1/meeting-schedule", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    if (!takeRateLimit(`user:${user.id}:schedule-write`, 20, 60_000)) {
+      return problem(c, 429, "too many meeting schedule requests; slow down");
+    }
+
+    const raw = await c.req.json().catch(() => undefined);
+    const parsed = meetingScheduleInputSchema.safeParse(raw);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+      return problem(c, 400, detail || "invalid request body");
+    }
+    const note = parsed.data.note ?? null;
+
+    const now = unixNow();
+    const existing = await c.env.DB
+      .prepare("SELECT * FROM meeting_schedules WHERE month_key = ?")
+      .bind(parsed.data.month)
+      .first<MeetingScheduleRow>();
+
+    if (existing && existing.meeting_date === parsed.data.date && (existing.note ?? null) === note) {
+      return c.json({ changed: false, line_notified: false, schedule: publicMeetingSchedule(existing) });
+    }
+
+    let row: MeetingScheduleRow;
+    if (existing) {
+      await c.env.DB
+        .prepare("UPDATE meeting_schedules SET meeting_date = ?, note = ?, decided_by_user_id = ?, updated_at = ? WHERE id = ?")
+        .bind(parsed.data.date, note, user.id, now, existing.id)
+        .run();
+      row = { ...existing, meeting_date: parsed.data.date, note, decided_by_user_id: user.id, updated_at: now };
+    } else {
+      const scheduleId = randomId("schedule");
+      await c.env.DB
+        .prepare("INSERT INTO meeting_schedules (id, month_key, meeting_date, note, decided_by_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(scheduleId, parsed.data.month, parsed.data.date, note, user.id, now, now)
+        .run();
+      row = { id: scheduleId, month_key: parsed.data.month, meeting_date: parsed.data.date, note, decided_by_user_id: user.id, created_at: now, updated_at: now };
+    }
+
+    await insertAudit(c.env.DB, {
+      actorType: "user",
+      actorId: user.id,
+      action: existing ? "meeting_schedule_updated" : "meeting_schedule_created",
+      targetId: row.id,
+      targetType: "meeting_schedule",
+      metadata: { month: parsed.data.month }
+    });
+
+    const verb = existing ? "変更" : "設定";
+    const monthLabel = `${Number(parsed.data.month.slice(0, 4))}年${Number(parsed.data.month.slice(5, 7))}月`;
+    let text = `【夫婦共有Bot】\n\n${monthLabel}の夫婦ミーティングは${japaneseDateLabel(parsed.data.date)}に${verb}されました。`;
+    if (note) text += `\nメモ: ${note}`;
+    const notify = await notifyActiveLineGroup(c, { kind: "meeting_schedule", text });
+
+    return c.json({ changed: true, line_notified: notify.sent, schedule: publicMeetingSchedule(row) }, existing ? 200 : 201);
+  });
+
+  app.get("/v1/meeting-schedule", async (c) => {
+    const user = await requireUser(c, c.env.DB);
+    if (!isUser(user)) return user;
+    const parsedMonth = monthQuerySchema.safeParse(c.req.query("month"));
+    if (!parsedMonth.success) {
+      return problem(c, 400, "month query parameter is required as YYYY-MM");
+    }
+    const row = await c.env.DB
+      .prepare("SELECT * FROM meeting_schedules WHERE month_key = ?")
+      .bind(parsedMonth.data)
+      .first<MeetingScheduleRow>();
+    return c.json({ schedule: row ? publicMeetingSchedule(row) : null });
   });
 
   app.get("/approve/:token", async (c) => {

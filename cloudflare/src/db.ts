@@ -125,3 +125,22 @@ export function publicCycleRecord(row: CycleRecordRow) {
     created_at: isoFromUnix(row.created_at)
   };
 }
+
+export interface MeetingScheduleRow {
+  id: string;
+  month_key: string;
+  meeting_date: string;
+  note: string | null;
+  decided_by_user_id: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export function publicMeetingSchedule(row: MeetingScheduleRow) {
+  return {
+    month: row.month_key,
+    date: row.meeting_date,
+    note: row.note,
+    updated_at: isoFromUnix(row.updated_at)
+  };
+}

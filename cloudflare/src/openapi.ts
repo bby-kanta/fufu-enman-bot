@@ -85,6 +85,27 @@ const cycleCandidatesSchema = {
   }
 } as const;
 
+const meetingScheduleInputSchemaDoc = {
+  type: "object",
+  properties: {
+    month: { type: "string", description: "Month the meeting belongs to, as YYYY-MM" },
+    date: { type: "string", description: "Decided meeting date as YYYY-MM-DD" },
+    note: { type: "string", description: "Optional short shared note such as the start time. Posted to the LINE group as-is, so never include private reasons." }
+  },
+  required: ["month", "date"],
+  additionalProperties: false
+} as const;
+
+const meetingScheduleSchema = {
+  type: "object",
+  properties: {
+    month: { type: "string" },
+    date: { type: "string" },
+    note: { type: ["string", "null"] },
+    updated_at: { type: ["string", "null"] }
+  }
+} as const;
+
 const problemSchema = {
   type: "object",
   properties: {
@@ -374,6 +395,46 @@ export function openapiDocument(publicUrl: string) {
             "401": { $ref: "#/components/responses/Unauthorized" }
           }
         }
+      },
+      "/v1/meeting-schedule": {
+        put: {
+          operationId: "setMeetingDate",
+          summary: "Set or change the couple meeting date for a month",
+          description:
+            "Records the decided meeting date for the given month. This is shared couple information: both partners can write it, and changing it posts an announcement to the couple's LINE group. Confirm the date with the person before writing. Writing the same date and note again is a no-op that does not re-post to LINE. The optional note is posted to LINE as-is, so it must only ever contain meeting logistics such as the start time, never private reasons.",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/MeetingScheduleInput" } } }
+          },
+          responses: {
+            "200": {
+              description: "Existing schedule updated",
+              content: { "application/json": { schema: { type: "object", properties: { changed: { type: "boolean" }, line_notified: { type: "boolean" }, schedule: { $ref: "#/components/schemas/MeetingSchedule" } } } } }
+            },
+            "201": {
+              description: "Schedule created",
+              content: { "application/json": { schema: { type: "object", properties: { changed: { type: "boolean" }, line_notified: { type: "boolean" }, schedule: { $ref: "#/components/schemas/MeetingSchedule" } } } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" },
+            "429": { $ref: "#/components/responses/RateLimited" }
+          }
+        },
+        get: {
+          operationId: "getMeetingDate",
+          summary: "Get the couple meeting date for a month",
+          description:
+            "Returns the decided meeting date for the given month, or null when it is not decided yet. Shared couple information readable by both partners. The LINE group command /when also answers this.",
+          parameters: [{ name: "month", in: "query", required: true, schema: { type: "string" }, description: "YYYY-MM" }],
+          responses: {
+            "200": {
+              description: "The schedule or null",
+              content: { "application/json": { schema: { type: "object", properties: { schedule: { anyOf: [{ $ref: "#/components/schemas/MeetingSchedule" }, { type: "null" }] } } } } }
+            },
+            "400": { $ref: "#/components/responses/BadRequest" },
+            "401": { $ref: "#/components/responses/Unauthorized" }
+          }
+        }
       }
     },
     components: {
@@ -390,6 +451,8 @@ export function openapiDocument(publicUrl: string) {
         ActionItem: actionItemSchema,
         CycleRecord: cycleRecordSchema,
         CycleCandidates: cycleCandidatesSchema,
+        MeetingScheduleInput: meetingScheduleInputSchemaDoc,
+        MeetingSchedule: meetingScheduleSchema,
         Problem: problemSchema
       },
       responses: {
@@ -427,7 +490,7 @@ export function llmsTxt(publicUrl: string): string {
   return `# Fufu Enman Bot Personal Connector
 
 This is a private per-person connector for preparing topics for a couple's monthly meeting and checking shared meeting action items.
-Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, and getMeetingCandidates.
+Use only the operations documented at ${publicUrl}/openapi.json: whoami, createShareTopic, listMyTopics, revokeMyTopic, listMyActionItems, completeMyActionItem, recordCycle, listMyCycleRecords, deleteMyCycleRecord, getMeetingCandidates, setMeetingDate, and getMeetingDate.
 Cycle records and candidate windows are strictly private to the authenticated person: never copy them into shared topics, the shared couple bot, or LINE. Only chosen candidate dates may ever be shared, without reasons.
 
 Critical privacy rules:

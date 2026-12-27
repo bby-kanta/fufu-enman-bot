@@ -44,6 +44,14 @@ export const cycleRecordInputSchema = z
   })
   .strict();
 
+export const meetingScheduleInputSchema = z
+  .object({
+    month: monthQuerySchema,
+    date: cycleDateSchema,
+    note: z.string().trim().min(1).max(200).nullish()
+  })
+  .strict();
+
 export const failDifyJobInputSchema = z
   .object({
     error: boundedText(500)

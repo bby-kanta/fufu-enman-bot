@@ -1,4 +1,5 @@
 import { constantTimeEqual } from "./crypto.js";
+import { japaneseDateLabel } from "./time.js";
 
 const LINE_PUSH_ENDPOINT = "https://api.line.me/v2/bot/message/push";
 const LINE_TEXT_MAX_CHARS = 5000;
@@ -99,19 +100,24 @@ export function extractGroupTarget(events: unknown): { targetType: "group"; targ
   return targets;
 }
 
-export interface LineAgendaCommandEvent {
+export type LineCommandKind = "agenda" | "when";
+
+export interface LineCommandEvent {
+  kind: LineCommandKind;
   targetId: string;
   webhookEventId: string | null;
 }
 
-function isAgendaCommandText(text: string): boolean {
+function commandKindForText(text: string): LineCommandKind | null {
   const normalized = text.trim().toLowerCase().replace(/^／/, "/");
-  return normalized === "/agenda" || normalized.startsWith("/agenda@");
+  if (normalized === "/agenda" || normalized.startsWith("/agenda@")) return "agenda";
+  if (normalized === "/when" || normalized.startsWith("/when@")) return "when";
+  return null;
 }
 
-export function extractAgendaCommandEvents(events: unknown): LineAgendaCommandEvent[] {
+export function extractLineCommandEvents(events: unknown): LineCommandEvent[] {
   if (!Array.isArray(events)) return [];
-  const commands: LineAgendaCommandEvent[] = [];
+  const commands: LineCommandEvent[] = [];
   for (const event of events) {
     if (!event || typeof event !== "object") continue;
     const record = event as {
@@ -123,11 +129,38 @@ export function extractAgendaCommandEvents(events: unknown): LineAgendaCommandEv
     if (record.type !== "message") continue;
     if (record.source?.type !== "group" || typeof record.source.groupId !== "string" || !record.source.groupId) continue;
     if (record.message?.type !== "text" || typeof record.message.text !== "string") continue;
-    if (!isAgendaCommandText(record.message.text)) continue;
+    const kind = commandKindForText(record.message.text);
+    if (!kind) continue;
     commands.push({
+      kind,
       targetId: record.source.groupId,
       webhookEventId: typeof record.webhookEventId === "string" && record.webhookEventId ? record.webhookEventId : null
     });
   }
   return commands;
+}
+
+export interface LineAgendaCommandEvent {
+  targetId: string;
+  webhookEventId: string | null;
+}
+
+export function extractAgendaCommandEvents(events: unknown): LineAgendaCommandEvent[] {
+  return extractLineCommandEvents(events)
+    .filter((command) => command.kind === "agenda")
+    .map(({ targetId, webhookEventId }) => ({ targetId, webhookEventId }));
+}
+
+/** Pick the nearest upcoming schedule and compose the /when reply text. */
+export function whenReplyText(
+  schedules: { meeting_date: string; note: string | null }[],
+  today: string
+): string {
+  const upcoming = [...schedules].sort((a, b) => a.meeting_date.localeCompare(b.meeting_date)).filter((row) => row.meeting_date >= today)[0];
+  if (!upcoming) {
+    return "【夫婦共有Bot】\n\n次回の夫婦ミーティングはまだ決まっていません。";
+  }
+  let text = `【夫婦共有Bot】\n\n次回の夫婦ミーティングは${japaneseDateLabel(upcoming.meeting_date)}に設定されています。`;
+  if (upcoming.note) text += `\nメモ: ${upcoming.note}`;
+  return text;
 }

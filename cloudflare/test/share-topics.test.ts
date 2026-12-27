@@ -122,7 +122,8 @@ describe("share topic API", () => {
       "/v1/action-items/{id}/complete",
       "/v1/cycle-records",
       "/v1/cycle-records/{id}",
-      "/v1/cycle-candidates"
+      "/v1/cycle-candidates",
+      "/v1/meeting-schedule"
     ]);
 
     const llms = await (await SELF.fetch("https://test.example.com/llms.txt")).text();
