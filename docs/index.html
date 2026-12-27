@@ -1201,7 +1201,7 @@
     <ul class="command-list">
       <li><code>docker ps</code>: Dify関連コンテナが上がっているか。</li>
       <li><code>curl http://localhost:11434/api/tags</code>: Ollamaが応答し、モデルがあるか。</li>
-      <li><code>tail /tmp/fufu-puller.log</code>: pull workerがポーリングを続けているか。</li>
+      <li><code>tail ~/Library/Logs/fufu-puller.log</code>: pull workerがポーリングを続けているか。</li>
       <li><code>curl https://fufu-enman-api.kan-kan19980928.workers.dev/health</code>: Cloudflare Workersが応答するか。</li>
     </ul>
 
@@ -1218,7 +1218,7 @@
           </tr>
           <tr>
             <td>監査ログに <code>dify_timeout</code> またはDify系エラー</td>
-            <td>Macのログイン状態、Docker、Ollama、pull worker（<code>/tmp/fufu-puller.log</code>）</td>
+            <td>Macのログイン状態、Docker、Ollama、pull worker（<code>~/Library/Logs/fufu-puller.log</code>）</td>
             <td>WorkersとLINEは生きていても、Mac側の生成経路だけ止まっている可能性があります</td>
           </tr>
           <tr>

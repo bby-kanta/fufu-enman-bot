@@ -223,17 +223,29 @@ func main() {
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	log.Printf("pull worker started central=%s dify=%s idle=%s", cfg.centralAPIURL, cfg.localDifyBaseURL, cfg.idleSleep)
+	var lastHeartbeat time.Time
+	consecutiveErrors := 0
 	for {
 		var claimed claimResponse
 		err := centralPost(cfg, client, "/v1/central/jobs/claim", map[string]any{}, &claimed)
-		switch {
-		case err != nil:
+		if err != nil {
+			consecutiveErrors++
 			log.Printf("claim cycle error: %v", err)
 			time.Sleep(cfg.errorSleep)
-		case claimed.Job == nil:
-			time.Sleep(cfg.idleSleep)
-		default:
-			processJob(cfg, client, claimed.Job)
+			continue
 		}
+		if consecutiveErrors > 0 {
+			log.Printf("claim cycle recovered after %d consecutive errors", consecutiveErrors)
+			consecutiveErrors = 0
+		}
+		if time.Since(lastHeartbeat) >= 10*time.Minute {
+			log.Printf("heartbeat: central poll healthy")
+			lastHeartbeat = time.Now()
+		}
+		if claimed.Job == nil {
+			time.Sleep(cfg.idleSleep)
+			continue
+		}
+		processJob(cfg, client, claimed.Job)
 	}
 }
