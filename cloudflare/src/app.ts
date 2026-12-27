@@ -21,12 +21,14 @@ import {
 } from "./db.js";
 import { meetingCandidates } from "./cycle.js";
 import { extractJsonObject, stripThinkTags } from "./dify.js";
+import { buildAgendaFlexMessages } from "./flex-agenda.js";
 import {
   extractGroupTarget,
   extractLineCommandEvents,
   whenReplyText,
   LineApiError,
   publicLineTarget,
+  pushLineMessages,
   pushLineText,
   truncateLineText,
   verifyLineSignature,
@@ -314,13 +316,24 @@ interface LineNotificationResult {
   reason?: string;
 }
 
-async function pushLineToTarget(env: Env, target: LineTargetRow, input: { kind: string; text: string }): Promise<LineNotificationResult> {
+async function pushLineToTarget(env: Env, target: LineTargetRow, input: { kind: string; text: string; messages?: Record<string, unknown>[] }): Promise<LineNotificationResult> {
   if (!env.LINE_CHANNEL_ACCESS_TOKEN) {
     return { sent: false, reason: "line_not_configured" };
   }
 
+  let format = "text";
   try {
-    await pushLineText({ accessToken: env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
+    if (input.messages) {
+      try {
+        await pushLineMessages({ accessToken: env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, messages: input.messages });
+        format = "flex";
+      } catch {
+        await pushLineText({ accessToken: env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
+        format = "text_fallback";
+      }
+    } else {
+      await pushLineText({ accessToken: env.LINE_CHANNEL_ACCESS_TOKEN, to: target.target_id, text: input.text });
+    }
   } catch (error) {
     const status = error instanceof LineApiError ? error.status : null;
     await insertAudit(env.DB, {
@@ -340,7 +353,7 @@ async function pushLineToTarget(env: Env, target: LineTargetRow, input: { kind: 
     action: "line_notification_sent",
     targetId: target.id,
     targetType: "line_target",
-    metadata: { kind: input.kind }
+    metadata: { kind: input.kind, format }
   });
   return { sent: true };
 }
@@ -1562,9 +1575,11 @@ export function createApp() {
     if (job.line_target_id) {
       const target = await c.env.DB.prepare("SELECT * FROM line_targets WHERE id = ? AND active = 1").bind(job.line_target_id).first<LineTargetRow>();
       if (target) {
+        const flexMessages = job.task === "agenda" ? buildAgendaFlexMessages({ answer, month: job.month_key, topicCount: job.topic_count }) : null;
         lineNotification = await pushLineToTarget(c.env, target, {
           kind: `job_${job.task}`,
-          text: notificationText
+          text: notificationText,
+          ...(flexMessages ? { messages: flexMessages } : {})
         });
         if (!lineNotification.sent) {
           await insertAudit(c.env.DB, {

@@ -66,21 +66,26 @@ export class LineApiError extends Error {
   }
 }
 
-export async function pushLineText(input: { accessToken: string; to: string; text: string }): Promise<void> {
+export async function pushLineMessages(input: { accessToken: string; to: string; messages: Record<string, unknown>[] }): Promise<void> {
   const response = await fetch(LINE_PUSH_ENDPOINT, {
     method: "POST",
     headers: {
       authorization: `Bearer ${input.accessToken}`,
       "content-type": "application/json"
     },
-    body: JSON.stringify({
-      to: input.to,
-      messages: [{ type: "text", text: truncateLineText(input.text, LINE_TEXT_MAX_CHARS) }]
-    })
+    body: JSON.stringify({ to: input.to, messages: input.messages })
   });
   if (!response.ok) {
     throw new LineApiError(response.status, `LINE push failed with HTTP ${response.status}`);
   }
+}
+
+export async function pushLineText(input: { accessToken: string; to: string; text: string }): Promise<void> {
+  await pushLineMessages({
+    accessToken: input.accessToken,
+    to: input.to,
+    messages: [{ type: "text", text: truncateLineText(input.text, LINE_TEXT_MAX_CHARS) }]
+  });
 }
 
 export function extractGroupTarget(events: unknown): { targetType: "group"; targetId: string; eventType: string }[] {
