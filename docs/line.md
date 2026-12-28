@@ -16,7 +16,18 @@
 /agenda
 ```
 
-`/agenda` は非同期で実行されます。LINE webhookへはすぐ200を返し、Difyでの生成が終わったら同じグループへpush投稿します。`/when` は生成を伴わないため、webhook処理内で即時にpush返答します。 また、議題の更新（ライフサイクル変更・進捗記録・TODO追加・承認済み議題への提案）があると、その都度グループへ通知が投稿されます。未承認の下書き段階の内容は通知されません。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
+`/agenda` は非同期で実行されます。LINE webhookへはすぐ200を返し、Difyでの生成が終わったら同じグループへpush投稿します。`/when` は生成を伴わないため、webhook処理内で即時にpush返答します。 また、議題の更新（ライフサイクル変更・進捗記録・TODO追加・承認済み議題への提案）があると、その都度グループへ通知が投稿されます。
+
+### 日程リマインダ（cron）
+
+毎日21時（JST）にCloudflare Cron Triggersでチェックが走ります。未討議の承認済み議題が14日以上経過し、かつ当日以降のミーティング日程が未設定の場合、グループへリマインダを投稿します。再通知は7日間隔まで。条件を満たさない場合は何もしません。手動で確認したい場合:
+
+```bash
+curl -X POST "$PUBLIC_URL/v1/central/scheduler/meeting-nag-check" \
+  -H "authorization: Bearer $CENTRAL_API_KEY"
+```
+
+`shouldNag`と`reason`が返ります。通知に失敗した場合は次回実行で再試行されます（成功時のみ最終通知時刻を記録するため）。未承認の下書き段階の内容は通知されません。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
 
 `/agenda` に追加の文章を付けても、現時点ではコマンドとして扱いません。追加指示付きで生成したい場合は `fufu meeting chat` を使ってください。
 

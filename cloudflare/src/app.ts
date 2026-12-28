@@ -22,6 +22,7 @@ import {
 import { meetingCandidates } from "./cycle.js";
 import { extractJsonObject, stripThinkTags } from "./dify.js";
 import { buildAgendaFlexMessages } from "./flex-agenda.js";
+import { runMeetingNagCheck } from "./scheduler.js";
 import {
   extractGroupTarget,
   extractLineCommandEvents,
@@ -86,7 +87,7 @@ function isUser(value: AuthUser | Response): value is AuthUser {
   return !(value instanceof Response);
 }
 
-async function insertAudit(
+export async function insertAudit(
   db: D1Database,
   input: {
     actorType: "user" | "central" | "approval_page" | "system";
@@ -358,17 +359,17 @@ async function pushLineToTarget(env: Env, target: LineTargetRow, input: { kind: 
   return { sent: true };
 }
 
-async function notifyActiveLineGroup(c: Context, input: { kind: string; text: string }): Promise<LineNotificationResult> {
-  if (!c.env.LINE_CHANNEL_ACCESS_TOKEN) {
+export async function notifyActiveLineGroup(env: Env, input: { kind: string; text: string }): Promise<LineNotificationResult> {
+  if (!env.LINE_CHANNEL_ACCESS_TOKEN) {
     return { sent: false, reason: "line_not_configured" };
   }
-  const target = await (c.env.DB as D1Database)
+  const target = await (env.DB as D1Database)
     .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
     .first<LineTargetRow>();
   if (!target) {
     return { sent: false, reason: "no_active_line_group" };
   }
-  return pushLineToTarget(c.env, target, input);
+  return pushLineToTarget(env, target, input);
 }
 
 function roleLabel(role: "wife" | "husband"): string {
@@ -1002,7 +1003,7 @@ export function createApp() {
     let suggestionNotified = false;
     if (approved) {
       const sugText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」に提案を追加しました。\n\n${parsed.data.body}`;
-      const sugNotify = await notifyActiveLineGroup(c, { kind: "topic_suggestion", text: sugText });
+      const sugNotify = await notifyActiveLineGroup(c.env, { kind: "topic_suggestion", text: sugText });
       suggestionNotified = sugNotify.sent;
     }
     return c.json(
@@ -1085,7 +1086,7 @@ export function createApp() {
     });
 
     const lifecycleText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」を「${LIFECYCLE_LABELS[next]}」にしました。`;
-    const lifecycleNotify = await notifyActiveLineGroup(c, { kind: "topic_lifecycle", text: lifecycleText });
+    const lifecycleNotify = await notifyActiveLineGroup(c.env, { kind: "topic_lifecycle", text: lifecycleText });
 
     let openCount = 0;
     let warning: string | null = null;
@@ -1150,7 +1151,7 @@ export function createApp() {
         metadata: { topic_id: topic.id, date: progressDate }
       });
       const updateText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」の進捗を更新しました。\n\n${progressDate}: ${parsed.data.conclusion}`;
-      const updateNotify = await notifyActiveLineGroup(c, { kind: "topic_progress", text: updateText });
+      const updateNotify = await notifyActiveLineGroup(c.env, { kind: "topic_progress", text: updateText });
       return c.json({ created: false, line_notified: updateNotify.sent, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } });
     }
 
@@ -1168,7 +1169,7 @@ export function createApp() {
       metadata: { topic_id: topic.id, date: progressDate }
     });
     const createText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」に進捗を記録しました。\n\n${progressDate}: ${parsed.data.conclusion}`;
-    const createNotify = await notifyActiveLineGroup(c, { kind: "topic_progress", text: createText });
+    const createNotify = await notifyActiveLineGroup(c.env, { kind: "topic_progress", text: createText });
     return c.json({ created: true, line_notified: createNotify.sent, progress: { date: progressDate, conclusion: parsed.data.conclusion, author_role: user.role, updated_at: new Date(now * 1000).toISOString() } }, 201);
   });
 
@@ -1234,7 +1235,7 @@ export function createApp() {
 
     const ownerText = parsed.data.assignee_role === "both" ? "双方" : roleLabel(parsed.data.assignee_role);
     const todoText = `【夫婦共有Bot】\n\n${roleLabel(user.role)}が議題「${shortTitle(topic.title)}」にTODOを追加しました。\n\n[${ownerText}] ${parsed.data.decision}`;
-    const todoNotify = await notifyActiveLineGroup(c, { kind: "topic_action_item", text: todoText });
+    const todoNotify = await notifyActiveLineGroup(c.env, { kind: "topic_action_item", text: todoText });
     const row = await c.env.DB.prepare("SELECT * FROM action_items WHERE id = ?").bind(itemId).first<ActionItemRow>();
     return c.json({ idempotent_replay: false, line_notified: todoNotify.sent, action_item: publicActionItem(row!) }, 201);
   });
@@ -1385,9 +1386,29 @@ export function createApp() {
     const text = typeof raw?.text === "string" && raw.text.trim() ? raw.text.trim() : "LINE通知テストです。夫婦共有Botからの投稿設定ができました。";
     if (text.length > 400) return problem(c, 400, "text must be 400 characters or fewer");
 
-    const result = await notifyActiveLineGroup(c, { kind: "test", text: `【夫婦共有Bot】\n\n${text}` });
+    const result = await notifyActiveLineGroup(c.env, { kind: "test", text: `【夫婦共有Bot】\n\n${text}` });
     if (!result.sent) return c.json({ sent: false, reason: result.reason }, 503);
     return c.json({ sent: true });
+  });
+
+  app.post("/v1/central/scheduler/meeting-nag-check", async (c) => {
+    if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
+      return problem(c, 401, "valid shared-couple-bot bearer token required");
+    }
+    const result = await runMeetingNagCheck(c.env, {
+      push: (input) => notifyActiveLineGroup(c.env, input),
+      audit: async (action, metadata) => {
+        await insertAudit(c.env.DB, {
+          actorType: "system",
+          actorId: "scheduler",
+          action,
+          targetId: "meeting_nag",
+          targetType: "scheduler",
+          metadata
+        });
+      }
+    });
+    return c.json(result);
   });
 
   app.post("/v1/central/jobs", async (c) => {
@@ -1890,7 +1911,7 @@ export function createApp() {
     const monthLabel = `${Number(parsed.data.month.slice(0, 4))}年${Number(parsed.data.month.slice(5, 7))}月`;
     let text = `【夫婦共有Bot】\n\n${monthLabel}の夫婦ミーティングは${japaneseDateLabel(parsed.data.date)}に${verb}されました。`;
     if (note) text += `\nメモ: ${note}`;
-    const notify = await notifyActiveLineGroup(c, { kind: "meeting_schedule", text });
+    const notify = await notifyActiveLineGroup(c.env, { kind: "meeting_schedule", text });
 
     return c.json({ changed: true, line_notified: notify.sent, schedule: publicMeetingSchedule(row) }, existing ? 200 : 201);
   });
