@@ -20,14 +20,19 @@
 
 ### 日程リマインダ（cron）
 
-毎日21時（JST）にCloudflare Cron Triggersでチェックが走ります。未討議の承認済み議題が14日以上経過し、かつ当日以降のミーティング日程が未設定の場合、グループへリマインダを投稿します。再通知は7日間隔まで。条件を満たさない場合は何もしません。手動で確認したい場合:
+毎日21時（JST）にCloudflare Cron Triggersで2つのチェックが走ります。
+
+1. **日程未決リマインダ**: 未討議の承認済み議題が14日以上経過し、かつ当日以降のミーティング日程が未設定の場合、グループへリマインダを投稿します。再通知は7日間隔まで
+2. **前日リマインド**: 明日（JST）がミーティング日程の場合、リマインドを投稿し、承認済み議題があればアジェンダ生成ジョブも自動でenqueueします。数分後にはカード形式のアジェンダが届きます。同じ日付で再送はしませんが、日程が変更されれば新しい日付の前日に再度送られます
+
+どちらも条件を満たさない場合は何もせず、スキップ理由つきで監査ログに記録されます。手動で確認したい場合:
 
 ```bash
-curl -X POST "$PUBLIC_URL/v1/central/scheduler/meeting-nag-check" \
+curl -X POST "$PUBLIC_URL/v1/central/scheduler/run-checks" \
   -H "authorization: Bearer $CENTRAL_API_KEY"
 ```
 
-`shouldNag`と`reason`が返ります。通知に失敗した場合は次回実行で再試行されます（成功時のみ最終通知時刻を記録するため）。未承認の下書き段階の内容は通知されません。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
+通知に失敗した場合は次回実行で再試行されます（成功時のみ状態を記録するため）。実行結果はaudit_logsの`meeting_nag_check`/`meeting_reminder_check`で確認できます。未承認の下書き段階の内容は通知されません。重複webhook deliveryを避けるため、LINE webhook event IDだけを記録します。メッセージ本文は保存しません。
 
 `/agenda` に追加の文章を付けても、現時点ではコマンドとして扱いません。追加指示付きで生成したい場合は `fufu meeting chat` を使ってください。
 

@@ -2,7 +2,7 @@
 // no meeting date has been set. The decision logic is a pure function so the
 // boundary conditions stay pinned by tests; the runner wires it to D1 and LINE.
 
-import { currentJapanDateKey } from "./time.js";
+import { currentJapanDateKey, japaneseDateLabel } from "./time.js";
 
 export const MEETING_NAG_STATE_KEY = "meeting_nag_last_sent_at";
 export const MEETING_NAG_MATURITY_SECONDS = 14 * 24 * 60 * 60;
@@ -60,12 +60,12 @@ ${parts.join("、")}ありますが、ミーティングの日程がまだ決ま
 どちらかのMuseで日程を決めると、このグループにお知らせします。当日までに /agenda でアジェンダも確認できます。`;
 }
 
-interface NagEnv {
+export interface SchedulerEnv {
   DB: D1Database;
   LINE_CHANNEL_ACCESS_TOKEN?: string;
 }
 
-export async function runMeetingNagCheck(env: NagEnv, deps: {
+export async function runMeetingNagCheck(env: SchedulerEnv, deps: {
   push: (input: { kind: string; text: string }) => Promise<{ sent: boolean; reason?: string }>;
   audit: (action: string, metadata: Record<string, unknown>) => Promise<void>;
   now?: number;
@@ -116,4 +116,109 @@ export async function runMeetingNagCheck(env: NagEnv, deps: {
     date: todayKey
   });
   return { ...decision, notified };
+}
+
+export const MEETING_REMINDER_STATE_KEY = "meeting_reminder_sent_for";
+
+export interface MeetingReminderResult {
+  reminded: boolean;
+  reason: string;
+  activeCount: number;
+  agendaJobId: string | null;
+}
+
+/** The calendar day after today in Japan (JST has no DST, so +24h is exact). */
+function tomorrowJapanDateKey(now: Date): string {
+  return new Date(now.getTime() + (9 + 24) * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export function meetingReminderText(input: { dateKey: string; note: string | null; activeCount: number }): string {
+  const dateLabel = japaneseDateLabel(input.dateKey);
+  const withNote = input.note ? `${dateLabel} ${input.note}` : dateLabel;
+  const lines = [`明日はミーティングの日です（${withNote}）。`];
+  if (input.activeCount > 0) {
+    lines.push("", `話し合う議題は${input.activeCount}件です。アジェンダを生成するので、できあがったらここに届きます。`);
+  }
+  return `【夫婦共有Bot】\n\n${lines.join("\n")}`;
+}
+
+export async function runMeetingReminderCheck(
+  env: SchedulerEnv,
+  deps: {
+    push: (input: { kind: string; text: string }) => Promise<{ sent: boolean; reason?: string }>;
+    audit: (action: string, metadata: Record<string, unknown>) => Promise<void>;
+    enqueueAgenda: (input: { month: string }) => Promise<{ id: string }>;
+    now?: number;
+  }
+): Promise<MeetingReminderResult> {
+  const now = deps.now ?? Math.floor(Date.now() / 1000);
+  const tomorrowKey = tomorrowJapanDateKey(new Date(now * 1000));
+
+  const finish = async (result: MeetingReminderResult) => {
+    await deps.audit("meeting_reminder_check", {
+      reminded: result.reminded,
+      reason: result.reason,
+      active: result.activeCount,
+      agenda_job_id: result.agendaJobId,
+      date: tomorrowKey
+    });
+    return result;
+  };
+
+  const schedule = await env.DB
+    .prepare("SELECT * FROM meeting_schedules WHERE meeting_date = ? LIMIT 1")
+    .bind(tomorrowKey)
+    .first<{ month_key: string; meeting_date: string; note: string | null }>();
+  if (!schedule) {
+    return finish({ reminded: false, reason: "no_meeting_tomorrow", activeCount: 0, agendaJobId: null });
+  }
+
+  const stateRow = await env.DB
+    .prepare("SELECT value FROM scheduler_state WHERE key = ?")
+    .bind(MEETING_REMINDER_STATE_KEY)
+    .first<{ value: string }>();
+  if (stateRow?.value === schedule.meeting_date) {
+    return finish({ reminded: false, reason: "already_sent_for_date", activeCount: 0, agendaJobId: null });
+  }
+
+  const activeTopics = await env.DB
+    .prepare("SELECT COUNT(*) AS n FROM share_topics WHERE status = 'approved' AND lifecycle IN ('undiscussed', 'monitoring')")
+    .first<{ n: number }>();
+  const activeCount = activeTopics?.n ?? 0;
+
+  const pushed = await deps.push({
+    kind: "meeting_reminder",
+    text: meetingReminderText({ dateKey: schedule.meeting_date, note: schedule.note ?? null, activeCount })
+  });
+  if (!pushed.sent) {
+    return finish({ reminded: false, reason: "push_failed", activeCount, agendaJobId: null });
+  }
+
+  await env.DB
+    .prepare("INSERT INTO scheduler_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .bind(MEETING_REMINDER_STATE_KEY, schedule.meeting_date, now)
+    .run();
+
+  let agendaJobId: string | null = null;
+  if (activeCount > 0) {
+    try {
+      const job = await deps.enqueueAgenda({ month: schedule.month_key });
+      agendaJobId = job.id;
+    } catch {
+      await deps.audit("meeting_reminder_agenda_enqueue_failed", { month: schedule.month_key, date: schedule.meeting_date });
+    }
+  }
+
+  return finish({ reminded: true, reason: "sent", activeCount, agendaJobId });
+}
+
+export interface SchedulerDeps {
+  push: (input: { kind: string; text: string }) => Promise<{ sent: boolean; reason?: string }>;
+  audit: (action: string, metadata: Record<string, unknown>) => Promise<void>;
+  enqueueAgenda: (input: { month: string }) => Promise<{ id: string }>;
+}
+
+export async function runSchedulerChecks(env: SchedulerEnv, deps: SchedulerDeps): Promise<void> {
+  await runMeetingNagCheck(env, deps);
+  await runMeetingReminderCheck(env, deps);
 }

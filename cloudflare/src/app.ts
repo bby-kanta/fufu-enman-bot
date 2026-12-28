@@ -22,7 +22,7 @@ import {
 import { meetingCandidates } from "./cycle.js";
 import { extractJsonObject, stripThinkTags } from "./dify.js";
 import { buildAgendaFlexMessages } from "./flex-agenda.js";
-import { runMeetingNagCheck } from "./scheduler.js";
+import { runSchedulerChecks } from "./scheduler.js";
 import {
   extractGroupTarget,
   extractLineCommandEvents,
@@ -407,6 +407,57 @@ function lineAgendaFailureText(): string {
 const AGENDA_QUERY = "承認済み共有議題から、今月の夫婦ミーティングアジェンダを作成してください。共有されていない情報は使わないでください。";
 const SUMMARIZE_QUERY =
   "これまでの会話内容から、合意事項と保留事項を抽出してください。必ず指定されたJSONオブジェクトだけを返し、Markdownコードフェンスや説明文は付けないでください。ownerはwife/husband/bothのいずれかにしてください。";
+export async function enqueueDifyJob(
+  env: Env,
+  input: { task: "agenda" | "facilitate" | "summarize_agreements"; query: string; month?: string; conversationId?: string | null }
+): Promise<{ id: string; month: string; topicCount: number }> {
+  const month = input.month ?? currentJapanMonthKey();
+  const rows = await approvedTopicRows(env.DB, undefined);
+  const topicsJson = JSON.stringify(await centralTopicsWithDetails(env.DB, rows, unixNow()));
+  const target = await env.DB
+    .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
+    .first<LineTargetRow>();
+
+  const jobId = randomId("job");
+  await env.DB.prepare(
+    `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, conversation_id, line_target_id, topic_count, created_at)
+     VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(jobId, input.task, month, topicsJson, input.query, input.conversationId ?? null, target?.id ?? null, rows.length, unixNow())
+    .run();
+
+  await insertAudit(env.DB, {
+    actorType: "central",
+    actorId: "central-bot",
+    action: "dify_job_enqueued",
+    targetId: jobId,
+    targetType: "dify_job",
+    metadata: { task: input.task, month, topic_count: rows.length, line_target_id: target?.id ?? null }
+  });
+
+  return { id: jobId, month, topicCount: rows.length };
+}
+
+export function schedulerDeps(env: Env): import("./scheduler.js").SchedulerDeps {
+  return {
+    push: (input) => notifyActiveLineGroup(env, input),
+    audit: async (action, metadata) => {
+      await insertAudit(env.DB, {
+        actorType: "system",
+        actorId: "scheduler",
+        action,
+        targetId: "meeting_nag",
+        targetType: "scheduler",
+        metadata
+      });
+    },
+    enqueueAgenda: async ({ month }) => {
+      const job = await enqueueDifyJob(env, { task: "agenda", query: AGENDA_QUERY, month });
+      return { id: job.id };
+    }
+  };
+}
+
 const JOB_CLAIM_TIMEOUT_SECONDS = 15 * 60;
 const JOB_MAX_ATTEMPTS = 3;
 
@@ -1391,24 +1442,12 @@ export function createApp() {
     return c.json({ sent: true });
   });
 
-  app.post("/v1/central/scheduler/meeting-nag-check", async (c) => {
+  app.post("/v1/central/scheduler/run-checks", async (c) => {
     if (!(await authenticateCentral(c, c.env.CENTRAL_API_KEY))) {
       return problem(c, 401, "valid shared-couple-bot bearer token required");
     }
-    const result = await runMeetingNagCheck(c.env, {
-      push: (input) => notifyActiveLineGroup(c.env, input),
-      audit: async (action, metadata) => {
-        await insertAudit(c.env.DB, {
-          actorType: "system",
-          actorId: "scheduler",
-          action,
-          targetId: "meeting_nag",
-          targetType: "scheduler",
-          metadata
-        });
-      }
-    });
-    return c.json(result);
+    await runSchedulerChecks(c.env, schedulerDeps(c.env));
+    return c.json({ ok: true });
   });
 
   app.post("/v1/central/jobs", async (c) => {
@@ -1436,32 +1475,13 @@ export function createApp() {
       return problem(c, 400, "query is required for facilitate");
     }
     const query = parsed.data.query ?? (task === "agenda" ? AGENDA_QUERY : SUMMARIZE_QUERY);
-    const month = parsed.data.month ?? currentJapanMonthKey();
-
-    const rows = await approvedTopicRows(c.env.DB, undefined);
-    const topicsJson = JSON.stringify(await centralTopicsWithDetails(c.env.DB, rows, unixNow()));
-    const target = await c.env.DB
-      .prepare("SELECT * FROM line_targets WHERE target_type = 'group' AND active = 1 ORDER BY updated_at DESC LIMIT 1")
-      .first<LineTargetRow>();
-
-    const jobId = randomId("job");
-    await c.env.DB.prepare(
-      `INSERT INTO dify_jobs (id, task, month_key, status, topics_json, query, conversation_id, line_target_id, topic_count, created_at)
-       VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(jobId, task, month, topicsJson, query, parsed.data.conversation_id ?? null, target?.id ?? null, rows.length, unixNow())
-      .run();
-
-    await insertAudit(c.env.DB, {
-      actorType: "central",
-      actorId: "central-bot",
-      action: "dify_job_enqueued",
-      targetId: jobId,
-      targetType: "dify_job",
-      metadata: { task, month, topic_count: rows.length, line_target_id: target?.id ?? null }
+    const job = await enqueueDifyJob(c.env, {
+      task,
+      query,
+      month: parsed.data.month,
+      conversationId: parsed.data.conversation_id ?? null
     });
-
-    return c.json({ job_id: jobId, status: "pending", task, month, topic_count: rows.length }, 201);
+    return c.json({ job_id: job.id, status: "pending", task, month: job.month, topic_count: job.topicCount }, 201);
   });
 
   app.get("/v1/central/jobs/:id", async (c) => {

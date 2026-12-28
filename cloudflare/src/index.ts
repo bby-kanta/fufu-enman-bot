@@ -1,5 +1,5 @@
-import { createApp, insertAudit, notifyActiveLineGroup, type Env } from "./app.js";
-import { runMeetingNagCheck } from "./scheduler.js";
+import { createApp, schedulerDeps, type Env } from "./app.js";
+import { runSchedulerChecks } from "./scheduler.js";
 
 const app = createApp();
 
@@ -9,20 +9,6 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(
-      runMeetingNagCheck(env, {
-        push: (input) => notifyActiveLineGroup(env, input),
-        audit: async (action, metadata) => {
-          await insertAudit(env.DB, {
-            actorType: "system",
-            actorId: "scheduler",
-            action,
-            targetId: "meeting_nag",
-            targetType: "scheduler",
-            metadata
-          });
-        }
-      }).then(() => undefined)
-    );
+    ctx.waitUntil(runSchedulerChecks(env, schedulerDeps(env)));
   }
 };
