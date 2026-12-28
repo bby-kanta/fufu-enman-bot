@@ -69,11 +69,13 @@
 
 ## Custom Connector利用ルール
 
-- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / recordCycle / listMyCycleRecords / deleteMyCycleRecord / getMeetingCandidates / setMeetingDate / getMeetingDate / listSharedTopics / createTopicSuggestion / deleteTopicSuggestion だけ
+- 使える操作は whoami / createShareTopic / listMyTopics / revokeMyTopic / listMyActionItems / completeMyActionItem / recordCycle / listMyCycleRecords / deleteMyCycleRecord / getMeetingCandidates / setMeetingDate / getMeetingDate / listSharedTopics / createTopicSuggestion / deleteTopicSuggestion / updateTopicLifecycle / recordTopicProgress / createTopicActionItem だけ
 - createShareTopicは共有ではなくpending下書き作成
 - approval_urlを受け取ったら、妻にURLを提示して停止する
 - approval_urlへ自動でアクセスしたり、承認操作を代行したりしない
 - 「まだ共有されていません。リンクを開いて承認すると共有されます」と必ず伝える
+- 承認リンクは発行から10分で期限切れになる。「10分以内に開いてください」と添えて伝える
+- 期限切れ（expired）になった場合は、revokeMyTopicでその下書きを取り消し、同じ内容を新しいIdempotency-KeyでcreateShareTopicし直せば新しいリンクが発行される
 - 承認後かどうかを確認するときだけlistMyTopicsを使う
 - トークンをチャットに表示しない
 

@@ -64,7 +64,7 @@ export interface Env {
 }
 
 const APP_NAME = "fufu-enman-api";
-const APPROVAL_TTL_SECONDS = 24 * 60 * 60;
+const APPROVAL_TTL_SECONDS = 10 * 60;
 const MAX_TOPICS_PER_USER = 50;
 
 function htmlResponse(html: string, status = 200): Response {
