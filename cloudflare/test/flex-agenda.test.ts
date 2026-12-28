@@ -80,7 +80,36 @@ describe("buildAgendaFlexMessages", () => {
     expect(bodyJson).not.toContain("**");
     expect(bodyJson).toContain('"weight":"bold"');
     expect(bodyJson).toContain("提案者");
-    expect(bodyJson).toContain("・ ");
+  });
+
+  it("renders bullet rows as horizontal boxes for hanging indents", () => {
+    const messages = buildAgendaFlexMessages({ answer: SAMPLE, month: "2026-12", topicCount: 3 });
+    const bodyJson = JSON.stringify((messages?.[0] as any).contents.contents[1].body);
+    expect(bodyJson).toContain('"layout":"horizontal"');
+    expect(bodyJson).toContain('"flex":0');
+  });
+
+  it("renders field labels without bullet prefixes", () => {
+    const messages = buildAgendaFlexMessages({ answer: SAMPLE, month: "2026-12", topicCount: 3 });
+    const bodyJson = JSON.stringify((messages?.[0] as any).contents.contents[1].body);
+    expect(bodyJson).toContain("背景");
+    expect(bodyJson).not.toContain("・ 背景");
+  });
+
+  it("renders action item fields as a tinted panel with checkbox markers", () => {
+    const withItems = `## 議題1
+**テスト議題**
+
+- **提案者**：妻
+- **アクションアイテム**（open）
+  - **ゴミ出しをする**（担当：husband、期限：未定）
+- **推奨時間**：10分
+`;
+    const messages = buildAgendaFlexMessages({ answer: withItems, month: "2026-12", topicCount: 1 });
+    const bodyJson = JSON.stringify((messages?.[0] as any).contents.contents[1].body);
+    expect(bodyJson).toContain("□");
+    expect(bodyJson).toContain('"backgroundColor":"#F4F2FA"');
+    expect(bodyJson).toContain("ゴミ出しをする");
   });
 
   it("keeps numbered list content inside topic bubbles", () => {
